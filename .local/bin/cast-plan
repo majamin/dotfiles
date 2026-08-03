@@ -1,0 +1,126 @@
+#!/usr/bin/env bash
+#
+# cast-plan - decide how to get a source onto a cast device
+#
+# Reads KEY=VALUE lines on stdin: the union of `cast-caps DEVICE` and
+# `media-probe URI` output. Emits the decision as KEY=VALUE lines:
+#
+#     route=direct        device decodes the source itself
+#     route=audio         audio-only source, or a speaker-only device
+#     route=mp4           transcode video and audio
+#     route=mp4-copy      keep the video stream, re-encode the audio
+#
+#     profile=mp4         cast-serve profile ("" when route=direct)
+#     content_type=video/mp4
+#     max_height=1080     ceiling for the transcode
+#     reason=...          human-readable justification
+#
+# This is a pure function: no network, no filesystem, no side effects. That
+# makes every routing decision testable without a device or a media file:
+#
+#     printf 'video=1\nvp9=0\nmax_height=1080\nhas_video=1\nvcodec=vp9\n' | cast-plan
+
+set -uo pipefail
+
+# Audio codecs every cast device can decode. AC3/EAC3 are passthrough-only
+# and DTS is unsupported, so anything outside this list needs re-encoding.
+OK_AUDIO="aac mp3 opus vorbis flac pcm_s16le pcm_s16be pcm_u8"
+
+# Video codecs that need no capability check: universally supported.
+BASELINE_VIDEO="h264 vp8"
+
+# Pixel formats that are safe. 10-bit and 4:2:2/4:4:4 fail even on devices
+# that handle the codec itself.
+OK_PIXFMT="yuv420p yuvj420p"
+
+# Defaults, overridden by whatever arrives on stdin.
+probe_ok=1; has_video=0; vcodec=""; height=0; pixfmt=""; acodec=""
+video=1; vp9=0; hevc=0; av1=0; max_height=1080; cast_type="cast"; model=""
+
+# Read KEY=VALUE without eval: only assign keys we know about.
+while IFS='=' read -r key val; do
+    case "$key" in
+        probe_ok)   probe_ok="$val" ;;
+        has_video)  has_video="$val" ;;
+        vcodec)     vcodec="$val" ;;
+        height)     height="$val" ;;
+        pixfmt)     pixfmt="$val" ;;
+        acodec)     acodec="$val" ;;
+        video)      video="$val" ;;
+        vp9)        vp9="$val" ;;
+        hevc)       hevc="$val" ;;
+        av1)        av1="$val" ;;
+        max_height) max_height="$val" ;;
+        cast_type)  cast_type="$val" ;;
+        model)      model="$val" ;;
+    esac
+done
+
+emit_plan() { # route, profile, content_type, reason
+    printf 'route=%s\n' "$1"
+    printf 'profile=%s\n' "$2"
+    printf 'content_type=%s\n' "$3"
+    printf 'max_height=%s\n' "$max_height"
+    printf 'reason=%s\n' "$4"
+}
+
+# Unprobeable: let the player resolve it (catt falls back to yt-dlp).
+if [ "$probe_ok" != "1" ]; then
+    emit_plan direct "" "" "source could not be probed; letting the player resolve it"
+    exit 0
+fi
+
+if [ "$has_video" != "1" ]; then
+    emit_plan audio mp3 audio/mpeg "no video stream"
+    exit 0
+fi
+
+if [ "$video" != "1" ]; then
+    emit_plan audio mp3 audio/mpeg "device ${model:-target} has no display"
+    exit 0
+fi
+
+video_ok=1
+reason="native playback"
+
+case " $BASELINE_VIDEO " in
+    *" $vcodec "*) ;;
+    *)
+        case "$vcodec" in
+            vp9)  [ "$vp9"  = "1" ] || { video_ok=0; reason="device cannot decode vp9"; } ;;
+            hevc) [ "$hevc" = "1" ] || { video_ok=0; reason="device cannot decode hevc"; } ;;
+            av1)  [ "$av1"  = "1" ] || { video_ok=0; reason="device cannot decode av1"; } ;;
+            *)    video_ok=0; reason="unrecognised video codec ${vcodec:-none}" ;;
+        esac
+        ;;
+esac
+
+if [ "$video_ok" = "1" ]; then
+    case " $OK_PIXFMT " in
+        *" $pixfmt "*) ;;
+        *) video_ok=0; reason="pixel format $pixfmt not supported" ;;
+    esac
+fi
+
+if [ "$video_ok" = "1" ] && [ "${height:-0}" -gt "${max_height:-1080}" ] 2>/dev/null; then
+    video_ok=0
+    reason="${height}p exceeds device maximum ${max_height}p"
+fi
+
+if [ "$video_ok" != "1" ]; then
+    emit_plan mp4 mp4 video/mp4 "$reason"
+    exit 0
+fi
+
+# Video is fine; the audio track may still need work.
+if [ -n "$acodec" ]; then
+    case " $OK_AUDIO " in
+        *" $acodec "*) ;;
+        *)
+            emit_plan mp4-copy mp4-copy video/mp4 "audio codec $acodec not supported"
+            exit 0
+            ;;
+    esac
+fi
+
+emit_plan direct "" "" "$reason"

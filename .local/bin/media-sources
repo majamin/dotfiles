@@ -1,0 +1,55 @@
+#!/usr/bin/env bash
+#
+# media-sources - list playable media as "Label|URI" lines
+#
+# One job: produce a catalog. Knows nothing about menus, players or devices,
+# so it composes with anything that reads lines:
+#
+#     media-sources | tofi | cut -d'|' -f2- | xargs mpv
+#
+# Sources, in order:
+#   - the clipboard, if it holds a URL
+#   - $CLIPYT_SOURCES (default ~/.config/clipyt/sources.conf)
+#   - video files under $CLIPYT_VIDEO_DIR (default ~/Videos)
+#
+# Lines beginning "# ---" are section headers and are emitted as-is; other
+# comment lines are stripped.
+
+set -uo pipefail
+
+SOURCES_FILE="${CLIPYT_SOURCES:-$HOME/.config/clipyt/sources.conf}"
+VIDEO_DIR="${CLIPYT_VIDEO_DIR:-$HOME/Videos}"
+
+# Clipboard, when it looks like a URL.
+if command -v wl-paste >/dev/null 2>&1; then
+    clipboard=$(wl-paste --no-newline 2>/dev/null || true)
+    if [[ "$clipboard" =~ ^https?:// ]]; then
+        printf '# --- Clipboard ---\n'
+        printf '%s\n' "$clipboard"
+    fi
+fi
+
+# Configured stations.
+if [ -r "$SOURCES_FILE" ]; then
+    while IFS= read -r line; do
+        case "$line" in
+            "# ---"*) printf '%s\n' "$line" ;;
+            "#"*|"")  ;;
+            *)        printf '%s\n' "$line" ;;
+        esac
+    done < "$SOURCES_FILE"
+fi
+
+# Local video files.
+if [ -d "$VIDEO_DIR" ]; then
+    found=0
+    while IFS= read -r -d '' file; do
+        if [ "$found" = "0" ]; then
+            printf '# --- Local Videos ---\n'
+            found=1
+        fi
+        printf '%s\n' "$file"
+    done < <(find "$VIDEO_DIR" -type f \
+        \( -iname "*.mp4" -o -iname "*.mkv" -o -iname "*.avi" \
+           -o -iname "*.webm" -o -iname "*.mov" \) -print0 2>/dev/null | sort -z)
+fi

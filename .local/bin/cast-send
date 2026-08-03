@@ -1,0 +1,110 @@
+#!/usr/bin/env python3
+"""cast-send - point a cast device at a URL.
+
+One job: tell a device to play a URL. Does not transcode, serve, or decide
+anything.
+
+    cast-send Kitchen http://192.168.1.94:8099/stream --type video/mp4
+
+Pass --host to skip discovery when the address is already known (cast-caps
+reports it), which saves a multicast round trip.
+"""
+import argparse
+import os
+import socket
+import sys
+from uuid import UUID
+
+
+def use_venv_if_needed():
+    """Re-exec into the clipyt venv when pychromecast isn't importable here.
+
+    Keeps the shebang portable: a fresh dotfiles checkout runs under whatever
+    python3 exists, then hands off to the venv clipyt-setup builds. Set
+    CLIPYT_PYTHON to point somewhere else.
+    """
+    try:
+        import pychromecast  # noqa: F401
+        return
+    except ModuleNotFoundError:
+        pass
+
+    # A venv's bin/python is a symlink to the base interpreter, so comparing
+    # resolved paths cannot tell us whether we already switched. Use a marker.
+    if os.environ.get("_CLIPYT_VENV_REEXEC"):
+        sys.exit("cast-send: venv has no pychromecast. Run clipyt-setup.")
+
+    for py in (os.environ.get("CLIPYT_PYTHON"),
+               os.path.expanduser("~/.local/venv/catt/bin/python3")):
+        if py and os.access(py, os.X_OK):
+            env = dict(os.environ, _CLIPYT_VENV_REEXEC="1")
+            os.execve(py, [py, os.path.abspath(__file__), *sys.argv[1:]], env)
+
+    sys.exit("cast-send: pychromecast unavailable. Run clipyt-setup.")
+
+
+use_venv_if_needed()
+
+import pychromecast  # noqa: E402
+
+
+def reachable(host, port, timeout=1.0):
+    """Cheap liveness check. pychromecast spends ~33s failing on an
+    unroutable address, and that delay is not bounded by its own timeout
+    arguments, so probe the port ourselves before committing to it."""
+    try:
+        with socket.create_connection((host, port), timeout=timeout):
+            return True
+    except OSError:
+        return False
+
+
+def connect(args):
+    """Return (cast, browser). Tries the direct address first, falling back to
+    discovery — a bad or stale address should cost a round trip, not fail."""
+    if args.host and args.uuid and reachable(args.host, args.port):
+        try:
+            cast = pychromecast.get_chromecast_from_host(
+                (args.host, args.port, UUID(args.uuid),
+                 args.model or None, args.device)
+            )
+            return cast, None
+        except Exception as err:  # noqa: BLE001 - any failure means "use discovery"
+            print(f"cast-send: direct connect to {args.host} failed ({err}); "
+                  "falling back to discovery", file=sys.stderr)
+
+    casts, browser = pychromecast.get_listed_chromecasts(friendly_names=[args.device])
+    if not casts:
+        sys.exit(f"device not found: {args.device}")
+    return casts[0], browser
+
+
+def main():
+    ap = argparse.ArgumentParser(prog="cast-send", description=__doc__.split("\n")[0])
+    ap.add_argument("device", help="friendly name of the target device")
+    ap.add_argument("url")
+    ap.add_argument("--type", dest="content_type", default="audio/mpeg",
+                    help="MIME type of the URL (default: audio/mpeg)")
+    ap.add_argument("--stream-type", default="LIVE", choices=["LIVE", "BUFFERED"])
+    ap.add_argument("--host", help="device address; needs --uuid, skips discovery")
+    ap.add_argument("--uuid", help="device uuid, as reported by cast-caps")
+    ap.add_argument("--model", help="device model name (optional)")
+    ap.add_argument("--port", type=int, default=8009, help="device port (with --host)")
+    args = ap.parse_args()
+
+    cast, browser = connect(args)
+
+    cast.wait()
+    cast.media_controller.play_media(
+        args.url, args.content_type, stream_type=args.stream_type
+    )
+    cast.media_controller.block_until_active()
+    status = cast.media_controller.status
+    print(status.player_state, status.content_id)
+
+    if browser is not None:
+        pychromecast.discovery.stop_discovery(browser)
+
+
+if __name__ == "__main__":
+    main()

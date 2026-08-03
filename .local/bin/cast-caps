@@ -1,0 +1,121 @@
+#!/usr/bin/env python3
+"""cast-caps - report what a cast device can actually play.
+
+One job: ask the device what it is. Emits KEY=VALUE lines for cast-plan:
+
+    model=Chromecast Ultra
+    cast_type=cast
+    video=1
+    vp9=1
+    hevc=1
+    av1=0
+    max_height=2160
+    host=192.168.1.94
+    port=8009
+"""
+import os
+import sys
+
+
+def use_venv_if_needed():
+    """Re-exec into the clipyt venv when pychromecast isn't importable here.
+
+    Keeps the shebang portable: a fresh dotfiles checkout runs under whatever
+    python3 exists, then hands off to the venv clipyt-setup builds. Set
+    CLIPYT_PYTHON to point somewhere else.
+    """
+    try:
+        import pychromecast  # noqa: F401
+        return
+    except ModuleNotFoundError:
+        pass
+
+    # A venv's bin/python is a symlink to the base interpreter, so comparing
+    # resolved paths cannot tell us whether we already switched. Use a marker.
+    if os.environ.get("_CLIPYT_VENV_REEXEC"):
+        sys.exit("cast-caps: venv has no pychromecast. Run clipyt-setup.")
+
+    for py in (os.environ.get("CLIPYT_PYTHON"),
+               os.path.expanduser("~/.local/venv/catt/bin/python3")):
+        if py and os.access(py, os.X_OK):
+            env = dict(os.environ, _CLIPYT_VENV_REEXEC="1")
+            os.execve(py, [py, os.path.abspath(__file__), *sys.argv[1:]], env)
+
+    sys.exit("cast-caps: pychromecast unavailable. Run clipyt-setup.")
+
+
+use_venv_if_needed()
+
+import pychromecast  # noqa: E402
+
+# Codec ceilings by device family. Keys are matched case-insensitively as
+# substrings of model_name, longest key first, so "chromecast ultra" wins over
+# "chromecast". Values: (vp9, hevc, av1, max_height).
+#
+# max_height is the tallest stream the device will *decode*, not its panel
+# resolution. The smart displays downscale internally, so capping at the panel
+# height would force pointless transcodes of ordinary 1080p files.
+FAMILIES = [
+    ("google tv streamer", (1, 1, 1, 2160)),
+    ("chromecast with google tv", (1, 1, 0, 2160)),
+    ("chromecast ultra", (1, 1, 0, 2160)),
+    ("nest hub max", (1, 0, 0, 1080)),   # 1280x800 panel, decodes 1080p
+    ("nest hub", (1, 0, 0, 720)),        # 1024x600 panel
+    ("google home hub", (1, 0, 0, 720)),
+    ("shield", (1, 1, 1, 2160)),
+]
+
+# Anything else that reports cast_type "cast": assume the conservative
+# baseline every Chromecast has supported since gen 1.
+DEFAULT_VIDEO = (0, 0, 0, 1080)
+
+
+def caps_for(model):
+    lowered = (model or "").lower()
+    for name, caps in sorted(FAMILIES, key=lambda kv: -len(kv[0])):
+        if name in lowered:
+            return caps
+    return DEFAULT_VIDEO
+
+
+def main():
+    if len(sys.argv) < 2:
+        sys.exit("usage: cast-caps DEVICE")
+    device = sys.argv[1]
+
+    casts, browser = pychromecast.get_listed_chromecasts(friendly_names=[device])
+    if not casts:
+        sys.exit(f"device not found: {device}")
+
+    info = casts[0].cast_info
+    pychromecast.discovery.stop_discovery(browser)
+
+    model = info.model_name or ""
+    cast_type = info.cast_type or "cast"
+
+    # Speaker-only devices (Nest Mini, Nest Audio, Home, and speaker groups)
+    # have no display at all; video sources must be sent as audio.
+    if cast_type in ("audio", "group"):
+        vp9 = hevc = av1 = 0
+        video = 0
+        max_height = 0
+    else:
+        video = 1
+        vp9, hevc, av1, max_height = caps_for(model)
+
+    print(f"model={model}")
+    print(f"cast_type={cast_type}")
+    print(f"video={video}")
+    print(f"vp9={vp9}")
+    print(f"hevc={hevc}")
+    print(f"av1={av1}")
+    print(f"max_height={max_height}")
+    # Reported so callers can hand --host/--uuid to cast-send and skip a
+    # second discovery round trip.
+    print(f"host={info.host}")
+    print(f"port={info.port}")
+    print(f"uuid={info.uuid}")
+
+
+if __name__ == "__main__":
+    main()

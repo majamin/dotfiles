@@ -1,0 +1,160 @@
+#!/usr/bin/env bash
+#
+# cast-to - play any media source on a cast device
+#
+# Composes the pipeline and owns the session lifecycle. The decision itself
+# lives in cast-plan; this script just carries it out and cleans up after.
+#
+#     cast-to URI [--device NAME] [--port N] [--audio-format mp3] [--dry-run]
+#
+# Equivalent to running the stages by hand:
+#
+#     { cast-caps Kitchen; media-probe URI; } | cast-plan
+#
+# --dry-run prints the plan and exits without touching the device.
+
+set -uo pipefail
+
+device=""
+port=8099
+audio_format=""
+dry_run=0
+uri=""
+
+die() { echo "cast-to: $*" >&2; exit 1; }
+
+# Device resolution order: --device, then $CLIPYT_DEVICE, then whatever
+# `catt set_default` recorded. Nothing is hardcoded, so a fresh checkout on
+# another network works once catt knows a device.
+default_device() {
+    if [ -n "${CLIPYT_DEVICE:-}" ]; then
+        printf '%s\n' "$CLIPYT_DEVICE"
+        return
+    fi
+    local cfg="${XDG_CONFIG_HOME:-$HOME/.config}/catt/catt.cfg"
+    [ -r "$cfg" ] || return
+    sed -n 's/^[[:space:]]*device[[:space:]]*=[[:space:]]*//p' "$cfg" | head -1
+}
+
+usage() {
+    sed -n '3,17p' "$0" | sed 's/^# \{0,1\}//'
+    exit "${1:-0}"
+}
+
+while [ $# -gt 0 ]; do
+    case "$1" in
+        -h|--help)      usage 0 ;;
+        -d|--device)    [ $# -ge 2 ] || die "--device needs an argument"; device="$2"; shift 2 ;;
+        -p|--port)      [ $# -ge 2 ] || die "--port needs an argument"; port="$2"; shift 2 ;;
+        --audio-format) [ $# -ge 2 ] || die "--audio-format needs an argument"; audio_format="$2"; shift 2 ;;
+        --dry-run)      dry_run=1; shift ;;
+        --)             shift; uri="${1:-}"; break ;;
+        -*)             die "unknown option: $1" ;;
+        *)              uri="$1"; shift ;;
+    esac
+done
+
+[ -n "$uri" ] || usage 1
+
+[ -n "$device" ] || device=$(default_device)
+[ -n "$device" ] || die "no device given. Pass --device NAME, set \$CLIPYT_DEVICE,
+       or record one with: catt -d NAME set_default"
+
+# --- gather facts -----------------------------------------------------------
+
+caps=$(cast-caps "$device" 2>/dev/null) || {
+    echo "cast-to: could not reach $device, assuming baseline H.264 1080p" >&2
+    caps=$'video=1\nvp9=0\nhevc=0\nav1=0\nmax_height=1080'
+}
+probe=$(media-probe "$uri")
+
+plan=$(printf '%s\n%s\n' "$caps" "$probe" | cast-plan)
+
+get() { sed -n "s/^$1=//p" <<< "$2" | head -1; }
+
+route=$(get route "$plan")
+profile=$(get profile "$plan")
+content_type=$(get content_type "$plan")
+max_height=$(get max_height "$plan")
+reason=$(get reason "$plan")
+host=$(get host "$caps")
+uuid=$(get uuid "$caps")
+model=$(get model "$caps")
+
+# An explicit --audio-format overrides the plan's default audio profile.
+if [ "$route" = "audio" ] && [ -n "$audio_format" ]; then
+    profile="$audio_format"
+    case "$audio_format" in
+        mp3)  content_type="audio/mpeg" ;;
+        webm) content_type="audio/webm" ;;
+        wav)  content_type="audio/wav" ;;
+        *)    die "unknown audio format: $audio_format" ;;
+    esac
+fi
+
+if [ "$dry_run" = "1" ]; then
+    # Report the effective plan, including any --audio-format override, rather
+    # than cast-plan's raw output.
+    printf 'route=%s\n' "$route"
+    printf 'profile=%s\n' "$profile"
+    printf 'content_type=%s\n' "$content_type"
+    printf 'max_height=%s\n' "$max_height"
+    printf 'reason=%s\n' "$reason"
+    printf 'device=%s\n' "$device"
+    exit 0
+fi
+
+# --- carry it out -----------------------------------------------------------
+
+if [ "$route" = "direct" ]; then
+    # The device fetches and decodes the source itself; catt handles serving
+    # local files and resolving sites via yt-dlp. Nothing to supervise.
+    echo "cast-to: $device plays this natively ($reason)" >&2
+    exec catt -d "$device" cast "$uri"
+fi
+
+serve_pid=""
+cleanup() {
+    [ -n "$serve_pid" ] && kill "$serve_pid" 2>/dev/null
+    catt -d "$device" stop >/dev/null 2>&1
+    return 0
+}
+trap cleanup INT TERM EXIT
+
+echo "cast-to: transcoding ($reason)" >&2
+
+cast-serve "$uri" --profile "$profile" --port "$port" --max-height "$max_height" &
+serve_pid=$!
+
+ready=0
+for _ in $(seq 50); do
+    if curl -sfI --max-time 2 "http://127.0.0.1:$port/stream" >/dev/null 2>&1; then
+        ready=1
+        break
+    fi
+    # Fail fast if the server died rather than waiting out the whole loop.
+    kill -0 "$serve_pid" 2>/dev/null || break
+    sleep 0.2
+done
+
+[ "$ready" = "1" ] || die "cast-serve failed to start on port $port"
+
+ip=$(ip -4 -o addr show scope global | awk '{print $4}' | cut -d/ -f1 | head -1)
+[ -n "$ip" ] || die "could not determine a local IP address"
+
+send_args=("$device" "http://$ip:$port/stream" --type "$content_type")
+# cast-caps reports the address; using it skips a discovery round trip.
+# cast-send falls back to discovery on its own if this proves stale.
+if [ -n "$host" ] && [ -n "$uuid" ]; then
+    send_args+=(--host "$host" --uuid "$uuid")
+    [ -n "$model" ] && send_args+=(--model "$model")
+fi
+
+# Must be checked: if the device never picks up the stream, staying alive just
+# burns CPU transcoding into nothing.
+if ! cast-send "${send_args[@]}"; then
+    die "failed to hand the stream to $device"
+fi
+
+echo "cast-to: casting to $device — Ctrl-C to stop" >&2
+wait "$serve_pid"

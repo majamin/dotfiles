@@ -1,0 +1,130 @@
+#!/usr/bin/env bash
+#
+# clipyt-setup - make a fresh checkout of these dotfiles ready to play and cast
+#
+# Idempotent: safe to re-run. Checks the system commands clipyt needs, builds
+# the Python venv that cast-caps and cast-send re-exec into, and links catt
+# onto PATH. It never installs system packages -- it tells you what is missing
+# and leaves your package manager to you.
+#
+#     clipyt-setup            check and set up
+#     clipyt-setup --check    report only, change nothing
+
+set -uo pipefail
+
+VENV="${CLIPYT_VENV:-$HOME/.local/venv/catt}"
+BIN="$HOME/.local/bin"
+
+check_only=0
+[ "${1:-}" = "--check" ] && check_only=1
+[ "${1:-}" = "-h" ] || [ "${1:-}" = "--help" ] && { sed -n '3,12p' "$0" | sed 's/^# \{0,1\}//'; exit 0; }
+
+ok=0
+fail=0
+say()  { printf '  %s\n' "$*"; }
+good() { printf '  \033[32m✓\033[0m %s\n' "$*"; ok=$((ok+1)); }
+bad()  { printf '  \033[31m✗\033[0m %s\n' "$*"; fail=$((fail+1)); }
+
+# Command -> what usually provides it. Package names differ per distro; these
+# are the common upstream project names.
+deps="mpv:mpv
+socat:socat
+tofi:tofi
+wl-paste:wl-clipboard
+notify-send:libnotify
+ffmpeg:ffmpeg
+ffprobe:ffmpeg
+curl:curl
+ip:iproute2
+python3:python"
+
+echo "System commands"
+missing=""
+while IFS=: read -r cmd pkg; do
+    [ -n "$cmd" ] || continue
+    if command -v "$cmd" >/dev/null 2>&1; then
+        good "$cmd"
+    else
+        bad "$cmd  (provided by: $pkg)"
+        missing="$missing $pkg"
+    fi
+done <<EOF
+$deps
+EOF
+
+if [ -n "$missing" ]; then
+    echo
+    say "Install the missing packages, then re-run. On this machine:"
+    if command -v emerge >/dev/null 2>&1; then
+        say "  sudo emerge -av$(printf ' %s' $(echo "$missing" | tr ' ' '\n' | sort -u | tr '\n' ' '))"
+    elif command -v pacman >/dev/null 2>&1; then
+        say "  sudo pacman -S$(printf ' %s' $(echo "$missing" | tr ' ' '\n' | sort -u | tr '\n' ' '))"
+    elif command -v apt >/dev/null 2>&1; then
+        say "  sudo apt install$(printf ' %s' $(echo "$missing" | tr ' ' '\n' | sort -u | tr '\n' ' '))"
+    fi
+fi
+
+echo
+echo "Python environment ($VENV)"
+
+if [ "$check_only" = "1" ]; then
+    if [ -x "$VENV/bin/python3" ] && "$VENV/bin/python3" -c "import pychromecast" 2>/dev/null; then
+        good "venv present with pychromecast"
+    else
+        bad "venv missing or incomplete -- run clipyt-setup"
+    fi
+    if [ -x "$BIN/catt" ]; then good "catt on PATH"; else bad "catt not linked into $BIN"; fi
+else
+    if [ ! -x "$VENV/bin/python3" ]; then
+        say "creating venv..."
+        python3 -m venv "$VENV" || { bad "could not create venv at $VENV"; exit 1; }
+    fi
+    say "installing/updating catt (brings pychromecast, zeroconf, yt-dlp)..."
+    if "$VENV/bin/pip" install --quiet --upgrade pip catt; then
+        good "catt $("$VENV/bin/catt" --version 2>/dev/null | head -1)"
+    else
+        bad "pip install failed"
+    fi
+
+    mkdir -p "$BIN"
+    if [ -e "$VENV/bin/catt" ]; then
+        ln -sf "$VENV/bin/catt" "$BIN/catt"
+        good "linked catt -> $VENV/bin/catt"
+    fi
+fi
+
+echo
+echo "Configuration"
+sources="${CLIPYT_SOURCES:-${XDG_CONFIG_HOME:-$HOME/.config}/clipyt/sources.conf}"
+if [ -r "$sources" ]; then
+    good "sources: $sources ($(grep -cvE '^\s*(#|$)' "$sources" 2>/dev/null) entries)"
+else
+    bad "no sources file at $sources"
+fi
+
+cattcfg="${XDG_CONFIG_HOME:-$HOME/.config}/catt/catt.cfg"
+dev="${CLIPYT_DEVICE:-}"
+[ -z "$dev" ] && [ -r "$cattcfg" ] && \
+    dev=$(sed -n 's/^[[:space:]]*device[[:space:]]*=[[:space:]]*//p' "$cattcfg" | head -1)
+if [ -n "$dev" ]; then
+    good "default cast device: $dev"
+else
+    bad "no default cast device"
+    say "    find yours:  catt scan"
+    say "    then:        catt -d NAME set_default"
+fi
+
+if grep -q '^\[clipyt\]' "${XDG_CONFIG_HOME:-$HOME/.config}/mpv/mpv.conf" 2>/dev/null; then
+    good "mpv [clipyt] profile present"
+else
+    bad "mpv.conf has no [clipyt] profile (clipyt plays local media with it)"
+fi
+
+echo
+if [ "$fail" -eq 0 ]; then
+    echo "Ready. Try:  clipyt        (menu)"
+    echo "             clipyt -c     (menu, cast to $dev)"
+else
+    echo "$fail item(s) need attention above."
+fi
+exit 0

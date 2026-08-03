@@ -1,88 +1,182 @@
-#!/bin/bash
-
-#############################################
-# clipyt - A media player launcher for mpv
-# Reads multiple sources and plays them with mpv
-#############################################
+#!/usr/bin/env bash
+#
+# clipyt - pick something to play, and play it
+#
+# A front end, nothing more. It gathers sources, shows a menu, and hands the
+# result to a player:
+#
+#   local   mpv, controlled over an IPC socket (-p toggles, -s stops)
+#   cast    cast-to, which decides how to get it onto the device
+#
+# The pipeline underneath is composable on its own:
+#
+#   media-sources                       list playable media
+#   media-probe URI                     what a source contains
+#   cast-caps DEVICE                    what a device can decode
+#   cast-plan                           decide the route (pure function)
+#   cast-serve / cast-send              transcode / point the device at a URL
+#   cast-to URI --device NAME           all of the above, with lifecycle
 
 set -euo pipefail
 
-# Configuration
 readonly SOC="/tmp/mpv-clipyt"
 readonly MPV_PROFILE="clipyt"
-readonly MENU_LINES=20
+readonly CAST_PIDFILE="/tmp/clipyt-cast.pid"
 
-# Dependency checking function
+CAST=0
+CAST_DEVICE=""
+CAST_PORT=8099
+CAST_AUDIO_FORMAT=""
+
+# Device resolution order: -d, then $CLIPYT_DEVICE, then whatever
+# `catt set_default` recorded. Nothing is hardcoded so a fresh checkout on
+# another network works once catt knows a device.
+default_device() {
+    if [[ -n "${CLIPYT_DEVICE:-}" ]]; then
+        printf '%s\n' "$CLIPYT_DEVICE"
+        return
+    fi
+    local cfg="${XDG_CONFIG_HOME:-$HOME/.config}/catt/catt.cfg"
+    [[ -r "$cfg" ]] || return
+    sed -n 's/^[[:space:]]*device[[:space:]]*=[[:space:]]*//p' "$cfg" | head -1
+}
+
 check_dependencies() {
-    local missing_deps=()
-    local deps=("mpv" "yt-dlp" "socat" "tofi" "wl-paste")
+    local missing=()
+    local deps=("tofi" "media-sources")
+
+    if [[ $CAST -eq 1 ]]; then
+        deps+=("cast-to" "cast-caps" "cast-plan" "cast-serve" "cast-send"
+               "media-probe" "catt" "ffmpeg" "ffprobe" "curl")
+    else
+        deps+=("mpv" "socat")
+    fi
 
     for dep in "${deps[@]}"; do
-        if ! command -v "$dep" &>/dev/null; then
-            missing_deps+=("$dep")
-        fi
+        command -v "$dep" &>/dev/null || missing+=("$dep")
     done
 
-    if [[ ${#missing_deps[@]} -gt 0 ]]; then
+    if [[ ${#missing[@]} -gt 0 ]]; then
         notify-send -u critical "Missing Dependencies" \
-            "Please install: ${missing_deps[*]}"
-        echo "Error: Missing dependencies: ${missing_deps[*]}" >&2
+            "Missing: ${missing[*]} — run clipyt-setup"
+        echo "Error: Missing dependencies: ${missing[*]}" >&2
+        echo "Run clipyt-setup to check and bootstrap them." >&2
         exit 1
     fi
 }
 
-# Toggle play/pause using socat
-play_toggle() {
-    if [[ -S "$SOC" ]]; then
-        echo '{ "command": ["cycle", "pause"] }' | socat - "$SOC" &>/dev/null
-        notify-send -u low "clipyt" "Toggled play/pause"
-        exit 0
-    else
-        notify-send -u normal "clipyt" "No active mpv session found"
-        exit 1
-    fi
-}
+# --- playback ---------------------------------------------------------------
 
-# Play media with mpv
 play() {
     local source="$1"
+    mpv --profile="$MPV_PROFILE" --input-ipc-server="$SOC" "$source" 2>&1 &
+    notify-send -u low "clipyt" "Playing: $(basename "$source")"
+}
 
-    if [[ -z "$source" ]]; then
-        echo "Error: No source provided" >&2
-        exit 1
-    fi
+cast() {
+    local source="$1"
+    local -a args=("$source" --device "$CAST_DEVICE" --port "$CAST_PORT")
+    [[ -n "$CAST_AUDIO_FORMAT" ]] && args+=(--audio-format "$CAST_AUDIO_FORMAT")
 
-    # Check if source is a file and exists
+    cast_pid >/dev/null && stop_cast quiet
+
+    notify-send -u low "clipyt" "Casting to $CAST_DEVICE: $(basename "$source")"
+    echo $$ > "$CAST_PIDFILE"
+    exec cast-to "${args[@]}"
+}
+
+dispatch() {
+    local source="$1"
+
     if [[ ! "$source" =~ ^https?:// ]] && [[ ! -f "$source" ]]; then
         notify-send -u normal "clipyt" "File not found: $source"
         exit 1
     fi
 
-    # Start mpv with socket control
-    mpv --profile="$MPV_PROFILE" --input-ipc-server="$SOC" "$source" 2>&1 &
-
-    notify-send -u low "clipyt" "Playing: $(basename "$source")"
+    if [[ $CAST -eq 1 ]]; then
+        cast "$source"
+    else
+        play "$source"
+    fi
 }
 
-# Stop current mpv session
+# --- transport controls -----------------------------------------------------
+
+cast_pid() {
+    local pid
+    [[ -f "$CAST_PIDFILE" ]] || return 1
+    pid=$(<"$CAST_PIDFILE")
+    if [[ "$pid" =~ ^[0-9]+$ ]] && kill -0 "$pid" 2>/dev/null; then
+        echo "$pid"
+        return 0
+    fi
+    rm -f "$CAST_PIDFILE"
+    return 1
+}
+
+play_toggle() {
+    if [[ $CAST -eq 1 ]]; then
+        if catt -d "$CAST_DEVICE" play_toggle &>/dev/null; then
+            notify-send -u low "clipyt" "Toggled play/pause on $CAST_DEVICE"
+        else
+            notify-send -u normal "clipyt" "No active cast on $CAST_DEVICE"
+        fi
+        exit 0
+    fi
+
+    if [[ -S "$SOC" ]]; then
+        echo '{ "command": ["cycle", "pause"] }' | socat - "$SOC" &>/dev/null
+        notify-send -u low "clipyt" "Toggled play/pause"
+        exit 0
+    fi
+    notify-send -u normal "clipyt" "No active mpv session found"
+    exit 1
+}
+
+stop_cast() {
+    local quiet="${1:-}" pid
+
+    if pid=$(cast_pid); then
+        kill "$pid" 2>/dev/null || true
+        rm -f "$CAST_PIDFILE"
+        # Let cast-to's own trap run before we double-check the device.
+        for _ in $(seq 20); do
+            kill -0 "$pid" 2>/dev/null || break
+            sleep 0.1
+        done
+        catt -d "$CAST_DEVICE" stop &>/dev/null || true
+        [[ -n "$quiet" ]] || notify-send -u low "clipyt" "Stopped cast to $CAST_DEVICE"
+        return 0
+    fi
+
+    catt -d "$CAST_DEVICE" stop &>/dev/null || true
+    [[ -n "$quiet" ]] || notify-send -u normal "clipyt" "No active cast session found"
+    return 0
+}
+
 stop_playback() {
+    if [[ $CAST -eq 1 ]]; then
+        stop_cast
+        exit 0
+    fi
+
     if [[ -S "$SOC" ]]; then
         echo '{ "command": ["quit"] }' | socat - "$SOC" &>/dev/null
         notify-send -u low "clipyt" "Stopped playback"
         exit 0
-    else
-        notify-send -u normal "clipyt" "No active mpv session found"
-        exit 1
     fi
+    notify-send -u normal "clipyt" "No active mpv session found"
+    exit 1
 }
 
-# Display help
+# --- interface --------------------------------------------------------------
+
 show_help() {
     cat << EOF
-clipyt - A media player launcher for mpv
+clipyt - pick something to play, and play it
 
-Reads in multiple sources of media and plays them in mpv.
-mpv is opened using a socket for remote control via socat.
+Shows a menu of radio stations, local videos and the clipboard, then plays the
+selection in mpv or casts it to a Chromecast.
 
 Usage: clipyt [OPTIONS] [SOURCE]
 
@@ -90,127 +184,99 @@ Options:
     -h, --help          Show this help message
     -p, --toggle        Toggle play/pause
     -s, --stop          Stop playback
+    -c, --cast          Cast instead of playing locally
+    -d, --device NAME   Device to cast to, implies -c
+                        (default: \$CLIPYT_DEVICE, else catt's set_default)
+    -f, --format FMT    Audio format when casting audio: mp3, webm or wav
+        --port PORT     Port for the local relay (default: $CAST_PORT)
     SOURCE              A file or URL containing media
 
 Examples:
     clipyt                          # Interactive mode with tofi
     clipyt video.mp4                # Play a specific file
     clipyt -p                       # Toggle play/pause
-    clipyt https://example.com/stream.m3u8
+    clipyt -c -d Kitchen            # Pick from the menu, cast to Kitchen
+    clipyt -d Kitchen -s            # Stop casting to Kitchen
+
+Sources are configured in \${CLIPYT_SOURCES:-~/.config/clipyt/sources.conf}.
+Run 'cast-to URI --device NAME --dry-run' to see how a source would be cast.
 
 EOF
 }
 
-# Collect media sources
-collect_sources() {
-    local -a sources=()
-
-    # Get clipboard content if it contains a URL
-    local clipboard
-    clipboard=$(wl-paste --no-newline 2>/dev/null || true)
-    if [[ "$clipboard" =~ ^https?:// ]]; then
-        sources+=("$clipboard")
-    fi
-
-    # TODO:
-    # "KCRW (128k)|https://kcrw.streamguys1.com//kcrw_128k_mp3_on_air"
-    # "KCRW Eclectic 24|https://kcrw.streamguys1.com/kcrw_192k_mp3_e24"
-    # "CBC Radio Kamloops|http://liveradio.cbc.ca/i/CBCR1_KAM@384142/index_96_a-p.m3u8"
-    # "Nightride FM|https://nightride.fm/stream/nightride.m4a"
-    # "Chillout Zone|https://chillout.zone/chillout_plus"
-    # "Holiday Music|https://holiday.stream.publicradio.org/holiday_yc.aac"
-    # "WQXR Special|https://stream.wqxr.org/qxr-special-web?nyprBrowserId=73ef765c453ff400"
-    # "Hygge Radio|https://hygge.stream.publicradio.org/hygge.aac"
-    # "Focus Music|https://focus.stream.publicradio.org/focus.aac"
-
-    # Add radio stations
-    sources+=(
-        "# --- Radio Stations ---"
-        "Shoegaze Radio|https://ais-edge09-live365-dal02.cdnstream.com/a06375?listenerId=Live365-Widget-AdBlock&aw_0_1st.playerid=Live365-Widget&aw_0_1st.skey=1617124325"
-        "Toronto Cast|https://kathy.torontocast.com:1825/stream"
-        "WCPE Classical|http://audio-ogg.ibiblio.org:8000/wcpe.ogg"
-        "YourClassical Radio|https://ycradio.stream.publicradio.org/ycradio.aac"
-        "Peaceful Piano|https://peacefulpiano.stream.publicradio.org/peacefulpiano.aac"
-        "Classical Kids|https://classicalkids.stream.publicradio.org/classicalkids.aac"
-        "Favorites|https://favorites.stream.publicradio.org/favorites.aac"
-    )
-
-    # Add local video files if directory exists
-    if [[ -d "$HOME/Videos" ]]; then
-        sources+=("# --- Local Videos ---")
-        while IFS= read -r -d '' file; do
-            sources+=("$file")
-        done < <(find "$HOME/Videos" -type f \( -iname "*.mp4" -o -iname "*.mkv" -o -iname "*.avi" -o -iname "*.webm" -o -iname "*.mov" \) -print0 2>/dev/null | sort -z)
-    fi
-
-    printf '%s\n' "${sources[@]}"
+need_arg() {
+    [[ $2 -ge 2 ]] || { echo "Error: $1 requires an argument" >&2; exit 1; }
 }
 
-# Main function
 main() {
-    # Parse command-line arguments
-    case "${1:-}" in
-        -h|--help)
-            show_help
-            exit 0
-            ;;
-        -p|--toggle)
-            play_toggle
-            ;;
-        -s|--stop)
-            stop_playback
-            ;;
-        -*)
-            echo "Error: Unknown option: $1" >&2
-            echo "Use -h or --help for usage information" >&2
+    local action="" source=""
+
+    while [[ $# -gt 0 ]]; do
+        case "$1" in
+            -h|--help)   show_help; exit 0 ;;
+            -p|--toggle) action="toggle"; shift ;;
+            -s|--stop)   action="stop"; shift ;;
+            -c|--cast)   CAST=1; shift ;;
+            -d|--device) need_arg "$1" $#; CAST=1; CAST_DEVICE="$2"; shift 2 ;;
+            -f|--format) need_arg "$1" $#; CAST=1; CAST_AUDIO_FORMAT="$2"; shift 2 ;;
+            --port)      need_arg "$1" $#; CAST=1; CAST_PORT="$2"; shift 2 ;;
+            --)          shift; source="${1:-}"; break ;;
+            -*)          echo "Error: Unknown option: $1" >&2
+                         echo "Use -h or --help for usage information" >&2
+                         exit 1 ;;
+            *)           source="$1"; shift ;;
+        esac
+    done
+
+    if [[ -n "$CAST_AUDIO_FORMAT" && ! "$CAST_AUDIO_FORMAT" =~ ^(mp3|webm|wav)$ ]]; then
+        echo "Error: Unknown audio format: $CAST_AUDIO_FORMAT (use mp3, webm or wav)" >&2
+        exit 1
+    fi
+
+    check_dependencies
+
+    if [[ $CAST -eq 1 ]]; then
+        [[ -n "$CAST_DEVICE" ]] || CAST_DEVICE=$(default_device)
+        if [[ -z "$CAST_DEVICE" ]]; then
+            notify-send -u critical "clipyt" "No cast device configured"
+            echo "Error: no cast device. Use -d NAME, set \$CLIPYT_DEVICE," >&2
+            echo "       or record one with: catt -d NAME set_default" >&2
             exit 1
-            ;;
-        *)
-            # If argument provided, play it directly
-            if [[ -n "${1:-}" ]]; then
-                play "$1"
-                exit 0
-            fi
-            ;;
+        fi
+    fi
+
+    case "$action" in
+        toggle) play_toggle ;;
+        stop)   stop_playback ;;
     esac
 
-    # Interactive mode: collect sources and show rofi menu
-    local sources
-    sources=$(collect_sources)
+    if [[ -n "$source" ]]; then
+        dispatch "$source"
+        exit 0
+    fi
+
+    # Interactive mode.
+    local sources selection
+    sources=$(media-sources)
 
     if [[ -z "$sources" ]]; then
         notify-send -u normal "clipyt" "No media sources found"
         exit 1
     fi
 
-    # Show tofi menu and get selection
-    local selection
     selection=$(echo "$sources" | tofi --prompt-text "Select media source" \
-        --width 100% \
-        --hint-font false)
+        --width 100% --hint-font false)
 
-    # Exit if no selection made
-    if [[ -z "$selection" ]]; then
-        exit 0
-    fi
+    [[ -n "$selection" ]] || exit 0
+    [[ "$selection" =~ ^#.*--- ]] && exit 0
 
-    # Skip section headers
-    if [[ "$selection" =~ ^#.*--- ]]; then
-        exit 0
-    fi
-
-    # Extract URL from "Label|URL" format
-    local media_url="$selection"
+    # Entries are "Label|URI"; bare paths and URLs pass through unchanged.
+    local media_uri="$selection"
     if [[ "$selection" =~ \|(.+)$ ]]; then
-        media_url="${BASH_REMATCH[1]}"
+        media_uri="${BASH_REMATCH[1]}"
     fi
 
-    # Play the selected media
-    play "$media_url"
+    dispatch "$media_uri"
 }
 
-# Check dependencies before running
-check_dependencies
-
-# Run main function
 main "$@"

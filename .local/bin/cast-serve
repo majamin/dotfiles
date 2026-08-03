@@ -1,0 +1,151 @@
+#!/usr/bin/env python3
+"""cast-serve - transcode a media source and serve it over HTTP.
+
+One job: take a URI, run it through an ffmpeg profile, and stream the result
+at http://0.0.0.0:PORT/stream. Knows nothing about cast devices.
+
+    cast-serve URI --profile mp4 --max-height 1080 --port 8099
+
+Profiles are named by what they produce, not by what the caller intends:
+
+    mp3 / webm / wav   audio only, video streams discarded
+    mp4                video transcoded to H.264 + AAC
+    mp4-copy           video stream copied through, audio re-encoded to AAC
+
+Print the profile table with --list.
+"""
+import argparse
+import subprocess
+import sys
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+# Audio-only output: drop video entirely. Without this ffmpeg embeds any
+# cover-art stream as an ID3 picture frame, which decoders trip over.
+AUDIO_ONLY = ["-vn", "-sn", "-dn"]
+
+# Take exactly one video and (if present) one audio stream. Files from yt-dlp
+# routinely carry an mjpeg cover-art stream that ffmpeg would otherwise pick as
+# the video stream, plus subtitle/data streams fragmented MP4 chokes on.
+VIDEO_MAPS = ["-map", "0:V:0", "-map", "0:a:0?", "-sn", "-dn"]
+
+# Fragmented MP4 so playback can start before the input ends.
+FRAG_MP4 = ["-f", "mp4", "-movflags", "frag_keyframe+empty_moov+default_base_moof"]
+
+AAC = ["-c:a", "aac", "-b:a", "192k", "-ac", "2"]
+
+# HTTP-protocol options only: ffmpeg fails outright with "Option reconnect not
+# found" if these are passed for a local file input.
+RECONNECT = ["-reconnect", "1", "-reconnect_streamed", "1", "-reconnect_delay_max", "5"]
+
+
+def h264(max_height):
+    return [
+        "-c:v", "libx264",
+        "-preset", "veryfast",
+        "-profile:v", "high",
+        "-level", "4.1",
+        "-pix_fmt", "yuv420p",
+        "-g", "60",
+        # Never upscale: only shrink when the source is taller than the ceiling.
+        "-vf", f"scale=-2:'min(ih,{max_height})'",
+    ]
+
+
+def profile_args(name, max_height):
+    """Return (ffmpeg_args, content_type) for a profile."""
+    table = {
+        "webm": (AUDIO_ONLY + ["-c:a", "libopus", "-b:a", "96k", "-f", "webm", "-live", "1"],
+                 "audio/webm"),
+        "mp3": (AUDIO_ONLY + ["-c:a", "libmp3lame", "-b:a", "128k", "-f", "mp3"],
+                "audio/mpeg"),
+        "wav": (AUDIO_ONLY + ["-c:a", "pcm_s16le", "-ar", "44100", "-f", "wav"],
+                "audio/wav"),
+        "mp4": (VIDEO_MAPS + h264(max_height) + AAC + FRAG_MP4, "video/mp4"),
+        "mp4-copy": (VIDEO_MAPS + ["-c:v", "copy"] + AAC + FRAG_MP4, "video/mp4"),
+    }
+    return table.get(name)
+
+
+PROFILE_NAMES = ["mp3", "webm", "wav", "mp4", "mp4-copy"]
+
+
+def input_opts(src):
+    return RECONNECT if src.startswith(("http://", "https://")) else []
+
+
+class Handler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.0"
+
+    def _headers(self):
+        self.send_response(200)
+        self.send_header("Content-Type", self.server.content_type)
+        self.send_header("Accept-Ranges", "none")
+        self.send_header("Cache-Control", "no-cache")
+        self.end_headers()
+
+    def do_HEAD(self):
+        self._headers()
+
+    def do_GET(self):
+        self._headers()
+        src = self.server.src
+        cmd = ["ffmpeg", "-hide_banner", "-loglevel", "error",
+               *input_opts(src), "-i", src, *self.server.ffmpeg_args, "pipe:1"]
+        proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        # Surface ffmpeg's complaints instead of swallowing them; a silent
+        # empty stream is impossible to diagnose otherwise.
+        threading.Thread(target=self._drain_errors, args=(proc,), daemon=True).start()
+        try:
+            while chunk := proc.stdout.read(8192):
+                self.wfile.write(chunk)
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+        finally:
+            proc.kill()
+            proc.wait()
+
+    @staticmethod
+    def _drain_errors(proc):
+        for line in proc.stderr:
+            sys.stderr.write("ffmpeg: " + line.decode("utf-8", "replace"))
+            sys.stderr.flush()
+
+    def log_message(self, fmt, *args):
+        sys.stderr.write("%s %s\n" % (self.address_string(), fmt % args))
+
+
+def main():
+    ap = argparse.ArgumentParser(prog="cast-serve", description=__doc__.split("\n")[0])
+    ap.add_argument("uri", nargs="?", help="media source to transcode")
+    ap.add_argument("--profile", default="mp3", choices=PROFILE_NAMES)
+    ap.add_argument("--port", type=int, default=8099)
+    ap.add_argument("--max-height", type=int, default=1080,
+                    help="ceiling for video transcode (ignored by audio profiles)")
+    ap.add_argument("--list", action="store_true", help="list profiles and exit")
+    args = ap.parse_args()
+
+    if args.list:
+        for name in PROFILE_NAMES:
+            print(f"{name}\t{profile_args(name, args.max_height)[1]}")
+        return
+
+    if not args.uri:
+        ap.error("a URI is required")
+
+    ffmpeg_args, content_type = profile_args(args.profile, args.max_height)
+
+    try:
+        server = ThreadingHTTPServer(("0.0.0.0", args.port), Handler)
+    except OSError as err:
+        sys.exit(f"cast-serve: cannot listen on port {args.port}: {err}")
+
+    server.src = args.uri
+    server.ffmpeg_args = ffmpeg_args
+    server.content_type = content_type
+    print(f"serving {args.profile} ({content_type}) on :{args.port}", file=sys.stderr)
+    server.serve_forever()
+
+
+if __name__ == "__main__":
+    main()

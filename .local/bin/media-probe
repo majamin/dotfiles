@@ -1,0 +1,59 @@
+#!/usr/bin/env bash
+#
+# media-probe - report what a media source actually contains
+#
+# Emits KEY=VALUE lines on stdout, suitable for piping into cast-plan:
+#
+#     probe_ok=1        0 if ffprobe could not read the source at all
+#     has_video=1       0 for audio-only sources
+#     vcodec=h264       first real video stream (cover art is ignored)
+#     height=1080
+#     pixfmt=yuv420p
+#     acodec=aac        empty if there is no audio track
+#
+# probe_ok=0 is not an error: it means the source needs resolving by
+# something else (a YouTube page, say), and the caller should decide.
+
+set -uo pipefail
+
+usage() {
+    echo "usage: media-probe URI" >&2
+    exit 1
+}
+
+[ $# -ge 1 ] || usage
+src="$1"
+
+emit() { printf '%s=%s\n' "$1" "$2"; }
+
+# -V:0 selects the first *real* video stream, skipping attached cover art.
+# yt-dlp files routinely carry an mjpeg thumbnail that would otherwise be
+# mistaken for the video track.
+if ! vinfo=$(ffprobe -v error -of default=nw=1 \
+        -analyzeduration 5M -probesize 10M \
+        -select_streams V:0 \
+        -show_entries stream=codec_name,height,pix_fmt \
+        "$src" 2>/dev/null); then
+    emit probe_ok 0
+    emit has_video 0
+    exit 0
+fi
+
+vcodec=$(sed -n 's/^codec_name=//p' <<< "$vinfo" | head -1)
+height=$(sed -n 's/^height=//p' <<< "$vinfo" | head -1)
+pixfmt=$(sed -n 's/^pix_fmt=//p' <<< "$vinfo" | head -1)
+
+acodec=$(ffprobe -v error -of default=nw=1 \
+    -select_streams a:0 -show_entries stream=codec_name \
+    "$src" 2>/dev/null | sed -n 's/^codec_name=//p' | head -1)
+
+emit probe_ok 1
+if [ -n "$vcodec" ]; then
+    emit has_video 1
+    emit vcodec "$vcodec"
+    emit height "${height:-0}"
+    emit pixfmt "${pixfmt:-unknown}"
+else
+    emit has_video 0
+fi
+emit acodec "$acodec"
