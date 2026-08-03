@@ -20,6 +20,7 @@ port=8099
 audio_format=""
 dry_run=0
 uri=""
+title=""
 
 die() { echo "cast-to: $*" >&2; exit 1; }
 
@@ -47,6 +48,7 @@ while [ $# -gt 0 ]; do
         -d|--device)    [ $# -ge 2 ] || die "--device needs an argument"; device="$2"; shift 2 ;;
         -p|--port)      [ $# -ge 2 ] || die "--port needs an argument"; port="$2"; shift 2 ;;
         --audio-format) [ $# -ge 2 ] || die "--audio-format needs an argument"; audio_format="$2"; shift 2 ;;
+        --title)        [ $# -ge 2 ] || die "--title needs an argument"; title="$2"; shift 2 ;;
         --dry-run)      dry_run=1; shift ;;
         --)             shift; uri="${1:-}"; break ;;
         -*)             die "unknown option: $1" ;;
@@ -81,6 +83,17 @@ host=$(get host "$caps")
 uuid=$(get uuid "$caps")
 model=$(get model "$caps")
 
+# Display metadata. What the source itself reports always wins -- a live track
+# name beats any label we could supply. --title is only a fallback for streams
+# that carry nothing, which is how clipyt passes the menu label.
+probe_title=$(get title "$probe")
+subtitle=$(get subtitle "$probe")
+thumb_index=$(get thumb_index "$probe")
+
+[ -n "$probe_title" ] && title="$probe_title"
+# A subtitle that merely repeats the title is noise on screen.
+[ "$subtitle" = "$title" ] && subtitle=""
+
 # An explicit --audio-format overrides the plan's default audio profile.
 if [ "$route" = "audio" ] && [ -n "$audio_format" ]; then
     profile="$audio_format"
@@ -101,6 +114,9 @@ if [ "$dry_run" = "1" ]; then
     printf 'max_height=%s\n' "$max_height"
     printf 'reason=%s\n' "$reason"
     printf 'device=%s\n' "$device"
+    printf 'title=%s\n' "$title"
+    printf 'subtitle=%s\n' "$subtitle"
+    printf 'thumb_index=%s\n' "$thumb_index"
     exit 0
 fi
 
@@ -123,7 +139,10 @@ trap cleanup INT TERM EXIT
 
 echo "cast-to: transcoding ($reason)" >&2
 
-cast-serve "$uri" --profile "$profile" --port "$port" --max-height "$max_height" &
+serve_args=("$uri" --profile "$profile" --port "$port" --max-height "$max_height")
+[ -n "$thumb_index" ] && serve_args+=(--thumb-index "$thumb_index")
+
+cast-serve "${serve_args[@]}" &
 serve_pid=$!
 
 ready=0
@@ -143,6 +162,10 @@ ip=$(ip -4 -o addr show scope global | awk '{print $4}' | cut -d/ -f1 | head -1)
 [ -n "$ip" ] || die "could not determine a local IP address"
 
 send_args=("$device" "http://$ip:$port/stream" --type "$content_type")
+[ -n "$title" ] && send_args+=(--title "$title")
+[ -n "$subtitle" ] && send_args+=(--subtitle "$subtitle")
+# Artwork is served by the same relay, so the device fetches it from us.
+[ -n "$thumb_index" ] && send_args+=(--thumb "http://$ip:$port/thumb")
 # cast-caps reports the address; using it skips a discovery round trip.
 # cast-send falls back to discovery on its own if this proves stale.
 if [ -n "$host" ] && [ -n "$uuid" ]; then

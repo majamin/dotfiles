@@ -74,9 +74,11 @@ play() {
 }
 
 cast() {
-    local source="$1"
+    local source="$1" label="${2:-}"
     local -a args=("$source" --device "$CAST_DEVICE" --port "$CAST_PORT")
     [[ -n "$CAST_AUDIO_FORMAT" ]] && args+=(--audio-format "$CAST_AUDIO_FORMAT")
+    # The menu label is often better than anything the stream reports.
+    [[ -n "$label" ]] && args+=(--title "$label")
 
     cast_pid >/dev/null && stop_cast quiet
 
@@ -86,7 +88,7 @@ cast() {
 }
 
 dispatch() {
-    local source="$1"
+    local source="$1" label="${2:-}"
 
     if [[ ! "$source" =~ ^https?:// ]] && [[ ! -f "$source" ]]; then
         notify-send -u normal "clipyt" "File not found: $source"
@@ -94,7 +96,7 @@ dispatch() {
     fi
 
     if [[ $CAST -eq 1 ]]; then
-        cast "$source"
+        cast "$source" "$label"
     else
         play "$source"
     fi
@@ -271,12 +273,13 @@ main() {
     [[ "$selection" =~ ^#.*--- ]] && exit 0
 
     # Entries are "Label|URI"; bare paths and URLs pass through unchanged.
-    local media_uri="$selection"
-    if [[ "$selection" =~ \|(.+)$ ]]; then
-        media_uri="${BASH_REMATCH[1]}"
+    local media_uri="$selection" label=""
+    if [[ "$selection" =~ ^(.+)\|(.+)$ ]]; then
+        label="${BASH_REMATCH[1]}"
+        media_uri="${BASH_REMATCH[2]}"
     fi
 
-    dispatch "$media_uri"
+    dispatch "$media_uri" "$label"
 }
 
 main "$@"

@@ -46,6 +46,7 @@ def use_venv_if_needed():
 use_venv_if_needed()
 
 import pychromecast  # noqa: E402
+from pychromecast.controllers.media import METADATA_TYPE_GENERIC  # noqa: E402
 
 
 def reachable(host, port, timeout=1.0):
@@ -90,13 +91,30 @@ def main():
     ap.add_argument("--uuid", help="device uuid, as reported by cast-caps")
     ap.add_argument("--model", help="device model name (optional)")
     ap.add_argument("--port", type=int, default=8009, help="device port (with --host)")
+    ap.add_argument("--title", help="shown on the device")
+    ap.add_argument("--subtitle", help="second line, e.g. artist or station")
+    ap.add_argument("--thumb", help="URL of artwork to display")
     args = ap.parse_args()
 
     cast, browser = connect(args)
 
     cast.wait()
+    # GENERIC metadata renders title, subtitle and artwork on both speakers
+    # with displays and TV-attached devices. Without it the receiver shows a
+    # bare default screen.
+    metadata = {"metadataType": METADATA_TYPE_GENERIC}
+    if args.title:
+        metadata["title"] = args.title
+    if args.subtitle:
+        metadata["subtitle"] = args.subtitle
+    if args.thumb:
+        metadata["images"] = [{"url": args.thumb}]
+
     cast.media_controller.play_media(
-        args.url, args.content_type, stream_type=args.stream_type
+        args.url, args.content_type,
+        title=args.title, thumb=args.thumb,
+        metadata=metadata if len(metadata) > 1 else None,
+        stream_type=args.stream_type,
     )
     cast.media_controller.block_until_active()
     status = cast.media_controller.status

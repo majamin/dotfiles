@@ -10,6 +10,9 @@
 #     height=1080
 #     pixfmt=yuv420p
 #     acodec=aac        empty if there is no audio track
+#     title=...         for display on the cast device
+#     subtitle=...      artist, channel or station, shown under the title
+#     thumb_index=2     stream index of embedded cover art, empty if none
 #
 # probe_ok=0 is not an error: it means the source needs resolving by
 # something else (a YouTube page, say), and the caller should decide.
@@ -47,6 +50,51 @@ acodec=$(ffprobe -v error -of default=nw=1 \
     -select_streams a:0 -show_entries stream=codec_name \
     "$src" 2>/dev/null | sed -n 's/^codec_name=//p' | head -1)
 
+# --- display metadata -------------------------------------------------------
+# Container tags for files; ICY headers for internet radio. ffprobe surfaces
+# both as format tags, so one call covers everything.
+tags=$(ffprobe -v error -of default=nw=1 -show_entries format_tags "$src" 2>/dev/null)
+tag() { sed -n "s/^TAG:$1=//p" <<< "$tags" | head -1; }
+
+# Station metadata is hand-entered by whoever runs the stream, so it arrives
+# padded, quoted, or with the trailing separator of an empty field.
+trim() { sed 's/^[[:space:]]*//; s/[[:space:]]*$//; s/[[:space:]]*-[[:space:]]*$//; s/^[[:space:]]*//'; }
+
+title=$(tag title | trim)
+subtitle=$(tag artist | trim)
+
+# Internet radio: StreamTitle is the track playing right now, icy-name the
+# station. Prefer the track, and let the station be the subtitle.
+stream_title=$(tag StreamTitle | trim)
+station=$(tag icy-name | trim)
+# Some stations set icy-name to the mount path; that is worse than nothing.
+case "$station" in
+    /*|*.aac|*.mp3|*.ogg|*.m3u8) station="" ;;
+esac
+[ -n "$station" ] || station=$(tag icy-description | trim)
+
+if [ -z "$title" ]; then
+    if [ -n "$stream_title" ]; then
+        title="$stream_title"
+        [ -n "$subtitle" ] || subtitle="$station"
+    elif [ -n "$station" ]; then
+        title="$station"
+    fi
+fi
+
+# Last resort: the filename, cleaned of the yt-dlp "[id]" suffix.
+if [ -z "$title" ]; then
+    title=$(basename "$src")
+    title="${title%.*}"
+    title=$(sed 's/ *\[[A-Za-z0-9_-]\{11\}\]$//' <<< "$title")
+fi
+
+# Embedded cover art, for something to look at on a display.
+thumb_index=$(ffprobe -v error -select_streams v \
+    -show_entries stream=index:stream_disposition=attached_pic \
+    -of default=nw=1 "$src" 2>/dev/null \
+    | awk -F= '/^index=/{i=$2} /^DISPOSITION:attached_pic=1$/{print i; exit}')
+
 emit probe_ok 1
 if [ -n "$vcodec" ]; then
     emit has_video 1
@@ -57,3 +105,6 @@ else
     emit has_video 0
 fi
 emit acodec "$acodec"
+emit title "$title"
+emit subtitle "$subtitle"
+emit thumb_index "$thumb_index"

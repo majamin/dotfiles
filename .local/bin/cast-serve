@@ -85,9 +85,16 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
 
     def do_HEAD(self):
+        if self.path.startswith("/thumb"):
+            self._thumb(body=False)
+            return
         self._headers()
 
     def do_GET(self):
+        if self.path.startswith("/thumb"):
+            self._thumb(body=True)
+            return
+
         self._headers()
         src = self.server.src
         cmd = ["ffmpeg", "-hide_banner", "-loglevel", "error",
@@ -104,6 +111,35 @@ class Handler(BaseHTTPRequestHandler):
         finally:
             proc.kill()
             proc.wait()
+
+    def _thumb(self, body):
+        """Serve the source's embedded cover art, so a display device has
+        something to show. Small and finite, so buffer it and send a real
+        Content-Length rather than streaming."""
+        idx = self.server.thumb_index
+        if idx is None:
+            self.send_error(404, "no embedded artwork")
+            return
+
+        src = self.server.src
+        proc = subprocess.run(
+            ["ffmpeg", "-hide_banner", "-loglevel", "error", *input_opts(src),
+             "-i", src, "-map", f"0:{idx}", "-frames:v", "1",
+             "-c:v", "mjpeg", "-f", "image2", "pipe:1"],
+            capture_output=True,
+        )
+        if proc.returncode != 0 or not proc.stdout:
+            sys.stderr.write("ffmpeg: " + proc.stderr.decode("utf-8", "replace"))
+            self.send_error(404, "artwork extraction failed")
+            return
+
+        self.send_response(200)
+        self.send_header("Content-Type", "image/jpeg")
+        self.send_header("Content-Length", str(len(proc.stdout)))
+        self.send_header("Cache-Control", "no-cache")
+        self.end_headers()
+        if body:
+            self.wfile.write(proc.stdout)
 
     @staticmethod
     def _drain_errors(proc):
@@ -122,6 +158,8 @@ def main():
     ap.add_argument("--port", type=int, default=8099)
     ap.add_argument("--max-height", type=int, default=1080,
                     help="ceiling for video transcode (ignored by audio profiles)")
+    ap.add_argument("--thumb-index", type=int, default=None,
+                    help="stream index of embedded cover art to serve at /thumb")
     ap.add_argument("--list", action="store_true", help="list profiles and exit")
     args = ap.parse_args()
 
@@ -143,6 +181,7 @@ def main():
     server.src = args.uri
     server.ffmpeg_args = ffmpeg_args
     server.content_type = content_type
+    server.thumb_index = args.thumb_index
     print(f"serving {args.profile} ({content_type}) on :{args.port}", file=sys.stderr)
     server.serve_forever()
 
