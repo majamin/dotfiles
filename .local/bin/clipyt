@@ -26,7 +26,6 @@ readonly CAST_PIDFILE="/tmp/clipyt-cast.pid"
 CAST=0
 CAST_DEVICE=""
 CAST_PORT=8099
-CAST_AUDIO_FORMAT=""
 
 # Device resolution order: -d, then $CLIPYT_DEVICE, then whatever
 # `catt set_default` recorded. Nothing is hardcoded so a fresh checkout on
@@ -76,7 +75,6 @@ play() {
 cast() {
     local source="$1" label="${2:-}"
     local -a args=("$source" --device "$CAST_DEVICE" --port "$CAST_PORT")
-    [[ -n "$CAST_AUDIO_FORMAT" ]] && args+=(--audio-format "$CAST_AUDIO_FORMAT")
     # The menu label is often better than anything the stream reports.
     [[ -n "$label" ]] && args+=(--title "$label")
 
@@ -189,7 +187,6 @@ Options:
     -c, --cast          Cast instead of playing locally
     -d, --device NAME   Device to cast to, implies -c
                         (default: \$CLIPYT_DEVICE, else catt's set_default)
-    -f, --format FMT    Audio format when casting audio: mp3, webm or wav
         --port PORT     Port for the local relay (default: $CAST_PORT)
     SOURCE              A file or URL containing media
 
@@ -220,7 +217,6 @@ main() {
             -s|--stop)   action="stop"; shift ;;
             -c|--cast)   CAST=1; shift ;;
             -d|--device) need_arg "$1" $#; CAST=1; CAST_DEVICE="$2"; shift 2 ;;
-            -f|--format) need_arg "$1" $#; CAST=1; CAST_AUDIO_FORMAT="$2"; shift 2 ;;
             --port)      need_arg "$1" $#; CAST=1; CAST_PORT="$2"; shift 2 ;;
             --)          shift; source="${1:-}"; break ;;
             -*)          echo "Error: Unknown option: $1" >&2
@@ -229,11 +225,6 @@ main() {
             *)           source="$1"; shift ;;
         esac
     done
-
-    if [[ -n "$CAST_AUDIO_FORMAT" && ! "$CAST_AUDIO_FORMAT" =~ ^(mp3|webm|wav)$ ]]; then
-        echo "Error: Unknown audio format: $CAST_AUDIO_FORMAT (use mp3, webm or wav)" >&2
-        exit 1
-    fi
 
     check_dependencies
 

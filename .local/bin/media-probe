@@ -10,8 +10,12 @@
 #     height=1080
 #     pixfmt=yuv420p
 #     acodec=aac        empty if there is no audio track
-#     title=...         for display on the cast device
-#     subtitle=...      artist, channel or station, shown under the title
+#     container=mp3     ffprobe format name
+#     is_url=1          0 for local files
+#     title=...         for display on the cast device (stable, never stale)
+#     subtitle=...      artist or channel, shown under the title
+#     now_playing=...   live radio track, correct only at this instant; see
+#                       the note below before putting it on a screen
 #     thumb_index=2     stream index of embedded cover art, empty if none
 #
 # probe_ok=0 is not an error: it means the source needs resolving by
@@ -53,6 +57,9 @@ acodec=$(ffprobe -v error -of default=nw=1 \
 # --- display metadata -------------------------------------------------------
 # Container tags for files; ICY headers for internet radio. ffprobe surfaces
 # both as format tags, so one call covers everything.
+container=$(ffprobe -v error -of default=nw=1 -show_entries format=format_name "$src" 2>/dev/null \
+    | sed -n 's/^format_name=//p' | head -1)
+
 tags=$(ffprobe -v error -of default=nw=1 -show_entries format_tags "$src" 2>/dev/null)
 tag() { sed -n "s/^TAG:$1=//p" <<< "$tags" | head -1; }
 
@@ -73,13 +80,14 @@ case "$station" in
 esac
 [ -n "$station" ] || station=$(tag icy-description | trim)
 
-if [ -z "$title" ]; then
-    if [ -n "$stream_title" ]; then
-        title="$stream_title"
-        [ -n "$subtitle" ] || subtitle="$station"
-    elif [ -n "$station" ]; then
-        title="$station"
-    fi
+# The track playing at this instant. Reported for inspection, but deliberately
+# NOT used as the cast title: the receiver renders whatever LOAD supplied and
+# never refreshes it, so within one song it would be displaying a lie. The
+# station name is the only thing about a live stream that stays true.
+now_playing="$stream_title"
+
+if [ -z "$title" ] && [ -n "$station" ]; then
+    title="$station"
 fi
 
 # Last resort: the filename, cleaned of the yt-dlp "[id]" suffix.
@@ -105,6 +113,12 @@ else
     emit has_video 0
 fi
 emit acodec "$acodec"
+emit container "$container"
+case "$src" in
+    http://*|https://*) emit is_url 1 ;;
+    *)                  emit is_url 0 ;;
+esac
 emit title "$title"
 emit subtitle "$subtitle"
+emit now_playing "$now_playing"
 emit thumb_index "$thumb_index"

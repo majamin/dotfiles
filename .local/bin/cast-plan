@@ -35,6 +35,7 @@ OK_PIXFMT="yuv420p yuvj420p"
 
 # Defaults, overridden by whatever arrives on stdin.
 probe_ok=1; has_video=0; vcodec=""; height=0; pixfmt=""; acodec=""
+container=""; is_url=0
 video=1; vp9=0; hevc=0; av1=0; max_height=1080; cast_type="cast"; model=""
 
 # Read KEY=VALUE without eval: only assign keys we know about.
@@ -46,6 +47,8 @@ while IFS='=' read -r key val; do
         height)     height="$val" ;;
         pixfmt)     pixfmt="$val" ;;
         acodec)     acodec="$val" ;;
+        container)  container="$val" ;;
+        is_url)     is_url="$val" ;;
         video)      video="$val" ;;
         vp9)        vp9="$val" ;;
         hevc)       hevc="$val" ;;
@@ -71,6 +74,16 @@ if [ "$probe_ok" != "1" ]; then
 fi
 
 if [ "$has_video" != "1" ]; then
+    # If the device can decode the stream as-is, let it fetch the URL itself:
+    # no transcode, no relay process, and the station's own metadata reaches
+    # the receiver instead of our re-encoded copy.
+    if [ "$is_url" = "1" ]; then
+        case "$container" in
+            mp3)  emit_plan stream "" audio/mpeg "device plays mp3 directly"; exit 0 ;;
+            aac)  emit_plan stream "" audio/aac  "device plays aac directly"; exit 0 ;;
+            hls)  emit_plan stream "" application/x-mpegurl "device plays HLS directly"; exit 0 ;;
+        esac
+    fi
     emit_plan audio mp3 audio/mpeg "no video stream"
     exit 0
 fi

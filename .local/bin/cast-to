@@ -5,7 +5,7 @@
 # Composes the pipeline and owns the session lifecycle. The decision itself
 # lives in cast-plan; this script just carries it out and cleans up after.
 #
-#     cast-to URI [--device NAME] [--port N] [--audio-format mp3] [--dry-run]
+#     cast-to URI [--device NAME] [--port N] [--relay] [--dry-run]
 #
 # Equivalent to running the stages by hand:
 #
@@ -17,7 +17,7 @@ set -uo pipefail
 
 device=""
 port=8099
-audio_format=""
+force_relay=0
 dry_run=0
 uri=""
 title=""
@@ -47,7 +47,7 @@ while [ $# -gt 0 ]; do
         -h|--help)      usage 0 ;;
         -d|--device)    [ $# -ge 2 ] || die "--device needs an argument"; device="$2"; shift 2 ;;
         -p|--port)      [ $# -ge 2 ] || die "--port needs an argument"; port="$2"; shift 2 ;;
-        --audio-format) [ $# -ge 2 ] || die "--audio-format needs an argument"; audio_format="$2"; shift 2 ;;
+        --relay)        force_relay=1; shift ;;
         --title)        [ $# -ge 2 ] || die "--title needs an argument"; title="$2"; shift 2 ;;
         --dry-run)      dry_run=1; shift ;;
         --)             shift; uri="${1:-}"; break ;;
@@ -94,19 +94,17 @@ thumb_index=$(get thumb_index "$probe")
 # A subtitle that merely repeats the title is noise on screen.
 [ "$subtitle" = "$title" ] && subtitle=""
 
-# An explicit --audio-format overrides the plan's default audio profile.
-if [ "$route" = "audio" ] && [ -n "$audio_format" ]; then
-    profile="$audio_format"
-    case "$audio_format" in
-        mp3)  content_type="audio/mpeg" ;;
-        webm) content_type="audio/webm" ;;
-        wav)  content_type="audio/wav" ;;
-        *)    die "unknown audio format: $audio_format" ;;
-    esac
+# --relay is the escape hatch for a stream the device accepts but mishandles:
+# transcode it through us instead of letting the device fetch it.
+if [ "$route" = "stream" ] && [ "$force_relay" = "1" ]; then
+    route="audio"
+    profile="mp3"
+    content_type="audio/mpeg"
+    reason="--relay requested"
 fi
 
 if [ "$dry_run" = "1" ]; then
-    # Report the effective plan, including any --audio-format override, rather
+    # Report the effective plan, including any --relay override, rather
     # than cast-plan's raw output.
     printf 'route=%s\n' "$route"
     printf 'profile=%s\n' "$profile"
@@ -127,6 +125,20 @@ if [ "$route" = "direct" ]; then
     # local files and resolving sites via yt-dlp. Nothing to supervise.
     echo "cast-to: $device plays this natively ($reason)" >&2
     exec catt -d "$device" cast "$uri"
+fi
+
+if [ "$route" = "stream" ]; then
+    # The device streams the URL itself. No relay to run, so once the device
+    # has it there is nothing for us to supervise -- we exit and it plays on.
+    send_args=("$device" "$uri" --type "$content_type")
+    [ -n "$title" ] && send_args+=(--title "$title")
+    [ -n "$subtitle" ] && send_args+=(--subtitle "$subtitle")
+    [ -n "$host" ] && [ -n "$uuid" ] && send_args+=(--host "$host" --uuid "$uuid")
+    [ -n "$model" ] && [ -n "$host" ] && send_args+=(--model "$model")
+
+    echo "cast-to: $reason" >&2
+    cast-send "${send_args[@]}" || die "failed to hand the stream to $device"
+    exit 0
 fi
 
 serve_pid=""

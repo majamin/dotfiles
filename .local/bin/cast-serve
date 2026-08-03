@@ -8,7 +8,7 @@ at http://0.0.0.0:PORT/stream. Knows nothing about cast devices.
 
 Profiles are named by what they produce, not by what the caller intends:
 
-    mp3 / webm / wav   audio only, video streams discarded
+    mp3                audio only, video streams discarded
     mp4                video transcoded to H.264 + AAC
     mp4-copy           video stream copied through, audio re-encoded to AAC
 
@@ -55,19 +55,15 @@ def h264(max_height):
 def profile_args(name, max_height):
     """Return (ffmpeg_args, content_type) for a profile."""
     table = {
-        "webm": (AUDIO_ONLY + ["-c:a", "libopus", "-b:a", "96k", "-f", "webm", "-live", "1"],
-                 "audio/webm"),
         "mp3": (AUDIO_ONLY + ["-c:a", "libmp3lame", "-b:a", "128k", "-f", "mp3"],
                 "audio/mpeg"),
-        "wav": (AUDIO_ONLY + ["-c:a", "pcm_s16le", "-ar", "44100", "-f", "wav"],
-                "audio/wav"),
         "mp4": (VIDEO_MAPS + h264(max_height) + AAC + FRAG_MP4, "video/mp4"),
         "mp4-copy": (VIDEO_MAPS + ["-c:v", "copy"] + AAC + FRAG_MP4, "video/mp4"),
     }
     return table.get(name)
 
 
-PROFILE_NAMES = ["mp3", "webm", "wav", "mp4", "mp4-copy"]
+PROFILE_NAMES = ["mp3", "mp4", "mp4-copy"]
 
 
 def input_opts(src):
