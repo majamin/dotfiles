@@ -6,8 +6,6 @@ UseProfileSpecificDisplayBrightness=true
 PowerProfile=performance
 
 [AC][SuspendAndShutdown]
-AutoSuspendAction=0
-AutoSuspendIdleTimeoutSec=60
 LidAction=0
 
 [Battery][Display]
