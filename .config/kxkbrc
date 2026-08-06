@@ -1,3 +1,3 @@
 [Layout]
-Options=caps:swapescape
+Options=caps:swapescape,compose:ralt
 ResetOldOptions=true
