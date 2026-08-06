@@ -113,11 +113,11 @@ TerminalService=com.mitchellh.ghostty.desktop
 XftAntialias=true
 XftHintStyle=hintslight
 XftSubPixel=none
-fixed=JetBrainsMono NF,10,-1,5,400,0,0,0,0,0,0,0,0,0,0,1
-font=Fira Sans,10,-1,5,400,0,0,0,0,0,0,0,0,0,0,1
-menuFont=Fira Sans,10,-1,5,400,0,0,0,0,0,0,0,0,0,0,1
-smallestReadableFont=Fira Sans,8,-1,5,300,0,0,0,0,0,0,0,0,0,0,1,Light
-toolBarFont=Fira Sans,10,-1,5,400,0,0,0,0,0,0,0,0,0,0,1
+fixed=JetBrainsMono Nerd Font Mono,10,-1,5,400,0,0,0,0,0,0,0,0,0,0,1
+font=Fira Sans,10,-1,5,316,0,0,0,0,0,0,0,0,0,0,1,Book,0,0
+menuFont=Fira Sans,10,-1,5,316,0,0,0,0,0,0,0,0,0,0,1,Book,0,0
+smallestReadableFont=Fira Sans,8,-1,5,316,0,0,0,0,0,0,0,0,0,0,1,Book,0,0
+toolBarFont=Fira Sans,10,-1,5,316,0,0,0,0,0,0,0,0,0,0,1,Book,0,0
 
 [Icons]
 Theme=breeze
@@ -154,7 +154,7 @@ Theme=modern-minimal-ui-sounds
 [WM]
 activeBackground=194,222,250
 activeBlend=252,252,252
-activeFont=Fira Sans,10,-1,5,400,0,0,0,0,0,0,0,0,0,0,1
+activeFont=Fira Sans,10,-1,5,316,0,0,0,0,0,0,0,0,0,0,1,Book,0,0
 activeForeground=0,0,0
 inactiveBackground=239,240,241
 inactiveBlend=75,71,67
