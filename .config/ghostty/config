@@ -2,6 +2,8 @@
 # Theming
 # ----------------------------------------------------------------------------
 theme = litmus
+background-image = "themes/bg-abstract-lighter.jpg"
+background-image-fit = cover
 confirm-close-surface = false
 cursor-style-blink = true
 window-decoration = server
