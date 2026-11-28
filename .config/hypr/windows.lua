@@ -51,6 +51,10 @@ rule("org.omarchy.bc", { float = true, center = true, size = { 640, 420 } })
 -- and resizing keeps the aspect ratio.
 rule("mpv", { float = true, center = true, keep_aspect_ratio = true })
 
+-- Firefox picture-in-picture floats on top on every workspace. Firefox picks
+-- its size and spot, and resizing keeps the video's shape.
+rule({ class = "firefox", title = "^Picture-in-Picture$" }, { float = true, pin = true, keep_aspect_ratio = true })
+
 -- Games and streaming ---------------------------------------------------------
 
 rule("com.libretro.RetroArch", { fullscreen = true, idle_inhibit = "fullscreen" })

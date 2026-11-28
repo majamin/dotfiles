@@ -123,8 +123,7 @@
   },
   "dock": {
     "pinned": [
-      "org.gnome.Nautilus",
-      "omawrite"
+      "org.gnome.Nautilus"
     ]
   },
   "idle": {
