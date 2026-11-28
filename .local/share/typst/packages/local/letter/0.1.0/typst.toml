@@ -1,0 +1,6 @@
+[package]
+name = "letter"
+version = "0.1.0"
+entrypoint = "lib.typ"
+authors = ["Marian Minar"]
+description = "Plain personal letters, with sender details and signature built in."

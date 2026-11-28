@@ -1,0 +1,152 @@
+= TTOC Plan: {{DATE_LONG}} (full day)
+:author: Your Name (phone, room)
+:email: you@school.example
+:experimental:
+:table-caption!:
+:example-caption!:
+:figure-caption!:
+:imagesdir: images
+:customcss: https://cdn.rawgit.com/majamin/simple-asciidoctor-template/refs/heads/master/stylesheets/simple-reveal.css
+:stylesheet: https://cdn.rawgit.com/majamin/simple-asciidoctor-template/refs/heads/master/stylesheets/simple.css
+
+Welcome to your school.
+Please send any comments to me directly via email. Thanks!
+
+[IMPORTANT]
+--
+.Emergencies
+* Drop and hold during earthquakes, lock doors and huddle during lockdowns, leave immediately during fires or fire drills.
+* Grab clipboard handing by the door: it contains rosters and procedures.
+* Evacuate to the nearest safe exit (please see map). For your room, this is to the left and down the stairwell.
+* Meet with class at the evacuation meeting point
+* Complete attendance, and hold up the green checkmark on the back of the clipboard, otherwise display the red 'X'.
+--
+
+[IMPORTANT]
+--
+Medical notes⚕️:: No severe medical notes
+
+Student notes::
+* 
+
+--
+
+[NOTE]
+I am away today and not in the building. *the teacher next door, next door, teaches this
+same cohort after the morning break.* I will check email when I can.
+
+<<<
+
+The students in today's classes are all from the same cohort. They work on
+laptops and everything they need is posted in Teams.
+
+// Day 1. On a Day 2, delete this block and the two //// lines below it.
+=== Math 9 (8:26 - 9:49)
+
+.What you will do (80 minutes)
+. First step.
+. Second step.
+
+.If students finish early
+What to do next.
+
+.Collecting
+What to collect and where to leave it.
+
+// Day 2
+////
+=== Prep (8:26 - 9:49)
+
+No class this block.
+////
+
+=== Break (9:49 - 9:57)
+
+=== Video Game Dev 9 (9:57 - 11:20)
+
+Please support the class next door in the room next door (the same students you will have in the
+afternoon).
+
+You are not teaching and you are not expected to know the software. Ask the teacher next door at the
+start what he would like from you, and otherwise circulate: keep students on task, and sit
+with anyone who has stalled.
+
+=== Lunch (11:20 - 12:00)
+
+Students eat outside the classroom.
+
+// Day 1. On a Day 2, delete this block and the two //// lines below it.
+=== Game Art (12:00 - 1:23)
+
+.What you will do (80 minutes)
+. First step.
+. Second step.
+
+.If students finish early
+What to do next.
+
+.Collecting
+What to collect and where to leave it.
+
+// Day 2
+////
+=== Science 9 (12:00 - 1:23)
+
+.What you will do (80 minutes)
+. First step.
+. Second step.
+
+.If students finish early
+What to do next.
+
+.Collecting
+What to collect and where to leave it.
+////
+
+=== Break (1:23 - 1:30)
+
+=== VGD Integrated Projects (1:30 - 2:52)
+
+Students work through their outstanding assignments in this order:
+
+. First assignment.
+. Earlier assignments that are not handed in yet.
+. Game development work set by the teacher next door.
+
+Students are used to working independently in this block. They should be on their laptops
+and on task, and their files go into their OneDrive and Teams.
+
+.If a student says they have nothing to do
+Ask them to check their assignment list in Teams, which shows anything that is still
+missing.
+
+.If you are asked a question you cannot answer
+Have them ask another student first, then the teacher next door next door. Anything still unresolved
+can wait for me.
+
+<<<
+
+== Helpful Notes
+
+.Connecting laptop to the projector
+[sidebar]
+--
+To connect your laptop to the projector:
+
+* Make sure the small black panel on the wall is powered on and "Airplay" is
+  selected.
+* Open the display settings on the laptop (kbd:[⌘ + Space]). Type in _displays_
+  and hit kbd:[Return].
+* Select your room projector from the dropdown menu (wait for a few seconds,
+  sometimes it doesn't appear right away).
+* Display password: _(write it on the printed copy)_
+--
+
+NOTE: Please get help from a colleague if you need it (next door or across the hall) if you have any issues.
+
+<<<
+
+== Map
+
+image::map-1.png[width=80%]
+image::map.png[width=80%]

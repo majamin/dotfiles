@@ -1,0 +1,39 @@
+// Compile with: typst watch {{FILE}}
+// The style lives in ~/.local/share/typst/packages/local/worksheet/0.1.0/lib.typ
+#import "@local/worksheet:0.1.0": *
+
+#show: worksheet.with(
+  title: "Title of the Sheet",
+  subject: "Math 9",
+  // date: "{{DATE_LONG}}",
+)
+
+Work through as many as you can, in order, and show your work for every question. The
+answers are on the back, so please check your own work as you go.
+
+#section("A. First part", note: "a short hint for this part")
+#qrow(
+  [$1/2 + 1/3$],
+  [$3/4 - 1/8$],
+  [$2/5 + 1/10$],
+)
+
+#section("B. Problems", note: "write the calculation and then solve it")
+#q(space: 40pt)[
+  A word problem goes here.
+]
+
+#think[
+  An open question with more than one good answer. Explain your reasoning.
+]
+
+#section("C. In your own words")
+#q(space: 0pt)[Write a definition in your own words and then give two examples.]
+#lines(4)
+
+#pagebreak()
+
+#align(center, text(weight: "bold", fill: primary)[Answers])
+#answers(
+  $5/6$, $5/8$, $1/2$,
+)

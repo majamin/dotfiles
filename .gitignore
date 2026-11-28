@@ -20,6 +20,7 @@ node_modules/
 !/.profile
 !/.bashrc
 !/.zshenv
+!/Templates/
 
 !/.config/
 /.config/*
@@ -53,6 +54,7 @@ node_modules/
 !/.config/mpv
 !/.config/nsxiv
 !/.config/nvim
+!/.config/user-dirs.dirs
 !/.config/omarchy/
 /.config/omarchy/*
 !/.config/omarchy/shell.json
@@ -83,6 +85,20 @@ node_modules/
 !/.local/bin
 !/.local/share/
 /.local/share/*
+!/.local/share/doc-templates/
+/.local/share/doc-templates/30-ttoc
+!/.local/share/typst/
+/.local/share/typst/*
+!/.local/share/typst/packages/
+/.local/share/typst/packages/*
+!/.local/share/typst/packages/local/
+/.local/share/typst/packages/local/letter/0.1.0/me.typ
+/.local/share/typst/packages/local/letter/0.1.0/signature.png
+!/.local/share/nautilus-python/
+/.local/share/nautilus-python/*
+!/.local/share/nautilus-python/extensions/
+/.local/share/nautilus-python/extensions/*
+!/.local/share/nautilus-python/extensions/new_doc.py
 !/.local/share/kwin/
 /.local/share/kwin/*
 !/.local/share/kwin/scripts

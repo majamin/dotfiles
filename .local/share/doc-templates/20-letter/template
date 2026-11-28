@@ -1,0 +1,20 @@
+// Compile with: typst watch {{FILE}}
+// Your details and signature live in ~/.local/share/typst/packages/local/letter/0.1.0/me.typ
+#import "@local/letter:0.1.0": letter, me
+
+#show: letter.with(
+  sender: me,
+  recipient: [
+    Name \
+    Organisation \
+    Street Address \
+    City, Province  A1B 2C3
+  ],
+  subject: none,              // e.g. "Reference for Jordan Lee"
+  salutation: [Dear Name,],
+  closing: "Sincerely,",
+  // date: "{{DATE_LONG}}",   // defaults to today
+  // enclosures: ("Résumé",),
+)
+
+Write the letter here. Leave a blank line between paragraphs.

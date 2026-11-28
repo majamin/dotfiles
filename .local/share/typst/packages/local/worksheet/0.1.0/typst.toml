@@ -1,0 +1,6 @@
+[package]
+name = "worksheet"
+version = "0.1.0"
+entrypoint = "lib.typ"
+authors = ["Marian Minar"]
+description = "One-off student worksheets in the Imagine High style."

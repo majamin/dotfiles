@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+# Start a new document from a template in ~/.local/share/doc-templates.
+#
+#   new-doc                 list the templates
+#   new-doc <template> [dir]  create the file in dir (default: here) and open it
+#
+# Each template is a folder holding `meta` (label= and file= lines) and `template`.
+# In file=, {date} becomes 2026-11-22 and {yyyymmdd} becomes 20261122.
+# In the template, {{DATE}}, {{DATE_LONG}} and {{FILE}} are filled in.
+set -euo pipefail
+
+TEMPLATES="${XDG_DATA_HOME:-$HOME/.local/share}/doc-templates"
+
+if [[ $# -eq 0 ]]; then
+  for d in "$TEMPLATES"/*/; do
+    printf '%-16s %s\n' "$(basename "$d")" "$(sed -n 's/^label=//p' "$d/meta")"
+  done
+  exit 0
+fi
+
+tpl="$TEMPLATES/$1"
+dir="${2:-$PWD}"
+[[ -f "$tpl/template" ]] || { echo "No template called $1" >&2; exit 1; }
+
+pattern="$(sed -n 's/^file=//p' "$tpl/meta")"
+name="${pattern//\{date\}/$(date +%F)}"
+name="${name//\{yyyymmdd\}/$(date +%Y%m%d)}"
+
+# Never overwrite: add -2, -3 ... before the extension.
+target="$dir/$name"
+stem="${name%.*}" ext="${name##*.}" n=2
+while [[ -e "$target" ]]; do
+  target="$dir/$stem-$n.$ext"
+  n=$((n + 1))
+done
+
+sed -e "s/{{DATE}}/$(date +%F)/g" \
+    -e "s/{{DATE_LONG}}/$(date '+%A %B %-d, %Y')/g" \
+    -e "s|{{FILE}}|$(basename "$target")|g" \
+    "$tpl/template" > "$target"
+
+echo "$target"
+if [[ "${NEW_DOC_NO_OPEN:-}" != 1 ]]; then
+  cd "$dir" && setsid -f omarchy-launch-editor "$target" >/dev/null 2>&1
+fi
