@@ -1,0 +1,14 @@
+[Unit]
+Description=org.freedesktop.ScreenSaver provider (screensaver inhibition for Firefox/mpv/etc.)
+Documentation=https://specifications.freedesktop.org/idle-inhibit-spec/latest/
+PartOf=graphical-session.target
+After=graphical-session.target
+
+[Service]
+Type=simple
+ExecStart=%h/.local/bin/omarchy-screensaver-dbus
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=graphical-session.target

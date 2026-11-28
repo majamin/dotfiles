@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# Install the emulators that play-game uses.
+set -euo pipefail
+
+echo "Installing RetroArch, the emulator cores in the Arch repos, and Stella..."
+sudo pacman -S --needed retroarch retroarch-assets-ozone retroarch-joypad-autoconfig-git \
+  libretro-core-info libretro-mesen libretro-snes9x libretro-mgba libretro-genesis-plus-gx stella dolphin-emu
+
+echo
+echo "Building the arcade, PlayStation and Atari 7800 cores from the AUR."
+echo "The arcade core (FBNeo) is large and can take 10 minutes or more to compile."
+yay -S --needed libretro-fbneo-git libretro-pcsx-rearmed-git libretro-prosystem-git
+
+mkdir -p ~/Games/Emulation/BIOS
+echo
+echo "Done. Open the Omarchy menu and choose Games."

@@ -54,6 +54,7 @@ node_modules/
 !/.config/mpv
 !/.config/nsxiv
 !/.config/nvim
+!/.config/systemd/
 !/.config/dotfiles
 !/.config/user-dirs.dirs
 !/.config/omarchy/
@@ -86,6 +87,9 @@ node_modules/
 !/.local/bin
 !/.local/share/
 /.local/share/*
+!/.local/share/applications/
+/.local/share/applications/*
+!/.local/share/applications/nsxiv.desktop
 !/.local/share/doc-templates/
 /.local/share/doc-templates/30-ttoc
 !/.local/share/typst/

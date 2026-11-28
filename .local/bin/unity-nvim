@@ -1,0 +1,85 @@
+#!/bin/sh
+# Unity external script editor. Opens the file in the project's tmux session (named the way `t`
+# names it), reusing an nvim already running there, and brings the terminal to the front.
+# Unity can pass its arguments with the quotes still on, so strip one surrounding pair.
+unquote() { printf %s "$1" | sed -e "s/^'\(.*\)'\$/\1/" -e 's/^"\(.*\)"$/\1/'; }
+file=$(unquote "$1")
+line=$(unquote "${2:-1}")
+[ "$line" -gt 0 ] 2>/dev/null || line=1
+
+# The project root is the nearest parent directory that has an Assets folder.
+root=$(dirname "$file")
+while [ "$root" != / ] && [ ! -d "$root/Assets" ]; do root=$(dirname "$root"); done
+[ "$root" = / ] && root=$(dirname "$file")
+
+# Add the editor scripts kept in ~/.local/share/unity-nvim (recompile on save, generate project
+# files), skipping any the project already has somewhere.
+if [ -d "$root/ProjectSettings" ]; then
+  for script in "$HOME"/.local/share/unity-nvim/*.cs; do
+    [ -f "$script" ] || continue
+    name=$(basename "$script")
+    if [ -z "$(find "$root/Assets" -name "$name" -print -quit)" ]; then
+      mkdir -p "$root/Assets/Editor"
+      cp "$script" "$root/Assets/Editor/"
+    fi
+  done
+fi
+
+session=$(basename "$root" | tr -cd 'A-Za-z0-9._-')
+[ -z "$session" ] && session=root
+
+quoted_file="'$(printf %s "$file" | sed "s/'/'\\\\''/g")'"
+nvim_cmd="nvim +$line $quoted_file"
+
+# Print "<pane_id> <socket>" for the first nvim running in the session. nvim creates its socket
+# as nvim.<pid>.0 under XDG_RUNTIME_DIR, from either the nvim process or its embedded child.
+find_nvim() {
+  tmux list-panes -s -t "=$session" -F '#{pane_id} #{pane_pid}' | while read -r pane pid; do
+    for p in $(pgrep -x -P "$pid" nvim); do
+      for c in "$p" $(pgrep -P "$p"); do
+        s="$XDG_RUNTIME_DIR/nvim.$c.0"
+        [ -S "$s" ] && echo "$pane $s" && return
+      done
+    done
+  done | head -n1
+}
+
+# Show the session in a terminal. Use a client already on the session, or else move the most
+# recently used client over to it, or else open a new ghostty window.
+show_session() {
+  client=$(tmux list-clients -F '#{client_activity} #{client_name} #{client_session}' 2>/dev/null |
+    sort -rn | awk -v s="$session" '$3 == s { print $2, $3; found = 1; exit } NR == 1 { first = $2 " " $3 } END { if (!found && first) print first }')
+  if [ -z "$client" ]; then
+    # Hyprland starts the terminal, so it gets the desktop's environment rather than Unity's
+    # (Unity sets GDK_BACKEND=x11, which puts Ghostty under XWayland).
+    hyprctl dispatch "hl.dsp.exec_cmd(\"ghostty -e tmux attach-session -t =$session\")" >/dev/null 2>&1
+    return
+  fi
+  name=${client% *}
+  old_session=${client#* }
+  # The terminal's title ends in ":<session>", which is how tmux titles it.
+  address=$(hyprctl clients -j | jq -r --arg s ":$old_session" '[.[] | select(.title | endswith($s))][0].address // empty')
+  [ -n "$address" ] && hyprctl dispatch "hl.dsp.focus({ window = \"address:$address\" })" >/dev/null 2>&1
+  [ "$old_session" != "$session" ] && tmux switch-client -c "$name" -t "=$session"
+}
+
+if ! tmux has-session -t "=$session" 2>/dev/null; then
+  tmux new-session -d -s "$session" -c "$root"
+  tmux send-keys -t "=$session:" "$nvim_cmd" Enter
+  show_session
+  exit 0
+fi
+
+found=$(find_nvim)
+if [ -n "$found" ]; then
+  pane=${found% *}
+  sock=${found#* }
+  nvim --server "$sock" --remote "$file"
+  nvim --server "$sock" --remote-send "<C-\\><C-n>:${line}<CR>"
+  tmux select-window -t "$pane"
+  tmux select-pane -t "$pane"
+else
+  pane=$(tmux new-window -P -F '#{pane_id}' -t "=$session:" -c "$root")
+  tmux send-keys -t "$pane" "$nvim_cmd" Enter
+fi
+show_session

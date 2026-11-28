@@ -1,0 +1,47 @@
+#!/bin/sh
+
+# Compile a document, modelled on Luke Smith's compiler script.
+# Usage: compiler <file>         compile it
+#        compiler -o <file>      open the compiled output
+#
+# A file inside a directory called src/ is built into the sibling build/
+# directory. Anything else is built next to the source file.
+
+open=""
+[ "$1" = "-o" ] && open=1 && shift
+
+file=$(realpath "$1")
+dir=${file%/*}
+name=${file##*/}
+ext=${name##*.}
+base=${name%.*}
+
+case "$dir" in
+    */src) out="${dir%/src}/build" ;;
+    *) out="$dir" ;;
+esac
+
+if [ -n "$open" ]; then
+    for f in "$out/$base.pdf" "$out/$base.html"; do
+        [ -f "$f" ] && setsid -f xdg-open "$f" >/dev/null 2>&1 && exit 0
+    done
+    echo "No output found for $name in $out" >&2
+    exit 1
+fi
+
+mkdir -p "$out"
+cd "$dir" || exit 1
+
+# typst needs a root above the file for imports such as ../../shared/
+root=$(git rev-parse --show-toplevel 2>/dev/null || echo "$dir")
+
+case "$ext" in
+    typ) typst compile --root "$root" "$file" "$out/$base.pdf" ;;
+    adoc) asciidoctor -a allow-uri-read -D "$out" "$file" ;;
+    md) pandoc "$file" --pdf-engine=lualatex --template=eisvogel.tex -o "$out/$base.pdf" ;;
+    tex) latexmk -lualatex -interaction=nonstopmode -outdir="$out" "$file" &&
+        latexmk -c -outdir="$out" "$file" ;;
+    ms|mom) preconv "$file" | groff -T pdf -m"$ext" >"$out/$base.pdf" ;;
+    [rR]md) Rscript -e "rmarkdown::render('$file', output_dir='$out', quiet=TRUE)" ;;
+    *) sed -n '/^#!/s/^#!//p; q' "$file" | xargs -r -I % "$file" ;;
+esac

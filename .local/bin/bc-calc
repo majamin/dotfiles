@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# Floating `bc -l` calculator -- the "BC Calculator" omarchy menu entry, plus
+# the org.omarchy.bc window rule in ~/.config/hypr/rules.lua.
+#
+# rlwrap adds readline editing + persistent history. `TERM=dumb bc` (set one
+# exec level down, so rlwrap keeps the real terminal) stops bc's own readline
+# from stacking on rlwrap's and double-echoing every keystroke.
+set -euo pipefail
+
+# Persist across window close/reopen: run bc in a tmux session ("bc", rooted at
+# $HOME) on a private server (-L bc) with the status bar off. Closing the window
+# detaches; `quit` in bc ends it. BC_CALC_TMUX=0 skips tmux entirely.
+if [[ -z ${TMUX:-} && ${BC_CALC_TMUX:-1} != 0 ]] && command -v tmux >/dev/null; then
+    exec tmux -L bc new-session -A -s bc -c "$HOME" "$(command -v -- "$0" || echo "$0")" \
+        \; set -g status off \; set -g mouse on
+fi
+
+hist="$HOME/.local/state/bc/history"
+mkdir -p "${hist%/*}"
+
+# Familiar-named math wrappers (sin, cos, log, ...).
+export BC_ENV_ARGS="$HOME/.config/bc/functions.bc"
+
+# History saves when bc exits (`quit`); the tmux session keeps bc alive across
+# window close, so that's the normal path.
+exec rlwrap -a -n -H "$hist" env TERM=dumb bc -lq

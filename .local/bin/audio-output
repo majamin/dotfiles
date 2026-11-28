@@ -1,0 +1,144 @@
+#!/bin/bash
+
+# Pick the audio output from a menu, or return to automatic selection.
+# Automatic order is set in ~/.config/wireplumber/wireplumber.conf.d/audio-output-priority.conf.
+#
+#   audio-output          show the menu
+#   audio-output auto     return to automatic selection
+#   audio-output list     print the outputs the menu would offer
+
+set -uo pipefail
+export LC_ALL=C
+
+AUTO_LABEL="Automatic"
+
+# One line per selectable output: <label><TAB><sink name><TAB><card><TAB><profile>.
+# The last two are set only when the sink needs a profile switch to exist.
+outputs() {
+  local cards sinks
+  cards=$(pactl -f json list cards)
+  sinks=$(pactl -f json list sinks)
+
+  jq -r --argjson sinks "$sinks" '
+    def port_label(port):
+      if port.value.type == "Speaker" then "Laptop speakers"
+      elif port.value.type == "Headphones" then "Headphones (jack)"
+      elif port.value.type == "HDMI" then "HDMI: " + (port.value.properties."device.product.name" // port.value.description)
+      else port.value.description end;
+
+    ($sinks | map(.name)) as $existing
+    | .[]
+    | select(.name | test("^alsa_card\\.pci-"))
+    | . as $card
+    | .ports | to_entries[]
+    | select(.key | startswith("[Out] "))
+    | select(.value.availability != "not available")
+    | . as $port
+    | ($card.name | sub("^alsa_card\\."; "alsa_output.")) + ".HiFi__" + ($port.key | sub("^\\[Out\\] "; "")) + "__sink" as $sink
+    | if ($existing | index($sink)) then [port_label($port), $sink, "", ""]
+      else [port_label($port), $sink, $card.name, ($port.value.profiles | map(select(. != "pro-audio" and . != "off")) | first)]
+      end
+    | @tsv' <<<"$cards"
+
+  jq -r '.[]
+    | select(.name | test("^(bluez_output\\.|alsa_output\\.usb-)"))
+    | [(if (.name | startswith("bluez")) then "Bluetooth: " else "USB: " end) + .description, .name, "", ""]
+    | @tsv' <<<"$sinks"
+}
+
+set_auto() {
+  pw-metadata -n default -d 0 default.configured.audio.sink >/dev/null 2>&1
+
+  # WirePlumber only re-picks the card profile when hardware changes, so a
+  # profile forced from the menu (speakers with headphones plugged in) would
+  # stay. Put the card back on the profile that matches the jack.
+  local card active wanted
+  IFS=$'\t' read -r card active wanted < <(pactl -f json list cards | jq -r '
+    .[] | select(.name | test("^alsa_card\\.pci-"))
+    | . as $card
+    | ([.ports[] | select(.type == "Headphones" and .availability == "available")] | first) as $jack
+    | ([.ports[] | select(.type == "Speaker")] | first) as $speaker
+    | (($jack // $speaker).profiles // [] | map(select(. != "pro-audio" and . != "off")) | first) as $wanted
+    | [$card.name, $card.active_profile, ($wanted // "")] | @tsv' | head -1)
+  if [[ -n ${wanted:-} && $wanted != "$active" ]]; then
+    pactl set-card-profile "$card" "$wanted"
+  fi
+}
+
+set_output() {
+  local sink=$1 card=$2 profile=$3
+
+  if [[ -n $card && -n $profile ]]; then
+    pactl set-card-profile "$card" "$profile" || return 1
+    # The sink appears a moment after the profile changes.
+    for _ in $(seq 30); do
+      pactl list sinks short | cut -f2 | grep -qxF -- "$sink" && break
+      sleep 0.1
+    done
+  fi
+
+  pactl set-default-sink "$sink" || return 1
+
+  # With headphones in the jack the kernel mutes the speaker pin, and the mute
+  # outlives the switch to the speaker profile because the mixer switch already
+  # reads "on". Writing it off and on again clears the mute.
+  if [[ $sink == *HiFi__Speaker__sink ]]; then
+    local index
+    index=$(pactl -f json list cards | jq -r '.[] | select(.name | test("^alsa_card\\.pci-")) | .properties."alsa.card"' | head -1)
+    if [[ -n $index ]]; then
+      amixer -c "$index" -q sset Speaker off
+      amixer -c "$index" -q sset Speaker on
+    fi
+  fi
+}
+
+case ${1:-menu} in
+  auto)
+    set_auto
+    exit
+    ;;
+  list)
+    outputs | cut -f1,2
+    exit
+    ;;
+  menu) ;;
+  *)
+    echo "Usage: audio-output [auto|list]" >&2
+    exit 1
+    ;;
+esac
+
+list=$(outputs)
+current=$(pactl get-default-sink)
+configured=$(pw-metadata -n default 0 default.configured.audio.sink 2>/dev/null | grep -c "value:")
+
+labels=("$AUTO_LABEL")
+selected=$AUTO_LABEL
+while IFS=$'\t' read -r label sink _ _; do
+  [[ -n $label ]] || continue
+  labels+=("$label")
+  if (( configured > 0 )) && [[ $sink == "$current" ]]; then
+    selected=$label
+  fi
+done <<<"$list"
+
+choice=$(omarchy-menu-select "Audio output" "${labels[@]}" -- --selected "$selected") || exit 0
+[[ -n $choice ]] || exit 0
+
+if [[ $choice == "$AUTO_LABEL" ]]; then
+  set_auto
+  sleep 1
+  now=$(pactl get-default-sink)
+  shown=$(awk -F'\t' -v s="$now" '$2 == s {print $1; exit}' <<<"$list")
+  omarchy-osd -i volume-high -m "Automatic: ${shown:-$now}"
+  exit
+fi
+
+IFS=$'\t' read -r label sink card profile < <(awk -F'\t' -v l="$choice" '$1 == l {print; exit}' <<<"$list")
+[[ -n ${sink:-} ]] || exit 1
+
+if set_output "$sink" "$card" "$profile"; then
+  omarchy-osd -i volume-high -m "$label"
+else
+  omarchy-osd -m "Could not switch to $label"
+fi

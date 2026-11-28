@@ -1,0 +1,63 @@
+#!/usr/bin/env bash
+# Pick a game for one console from the Omarchy menu and start it.
+# Usage: play-game "<console folder>"   e.g. play-game NES
+
+set -euo pipefail
+
+root=~/Games/Emulation
+console=${1:?Usage: play-game "<console folder>"}
+dir="$root/$console"
+cores=/usr/lib/libretro
+
+# Folder -> libretro core and game file types.
+case "$console" in
+  "NES")              core=mesen;           exts="nes" ;;
+  "SNES")             core=snes9x;          exts="sfc smc" ;;
+  "Game Boy")         core=mgba;            exts="gb" ;;
+  "Game Boy Color")   core=mgba;            exts="gbc" ;;
+  "Game Boy Advance") core=mgba;            exts="gba" ;;
+  "Sega Genesis")     core=genesis_plus_gx; exts="smd md gen bin" ;;
+  "PlayStation")      core=pcsx_rearmed;    exts="pbp chd cue" ;;
+  "Atari 7800")       core=prosystem;       exts="a78" ;;
+  "Arcade")           core=fbneo;           exts="zip" ;;
+  "Atari 2600")       exec setsid -f stella -romdir "$dir" ;;
+  "Wii")              core=dolphin;         exts="rvz wbfs iso gcz ciso wad" ;;
+  *) notify-send "play-game" "Unknown console: $console"; exit 1 ;;
+esac
+
+if [[ $core != dolphin && ! -f $cores/${core}_libretro.so ]]; then
+  notify-send "play-game" "The $core emulator is not installed. Run games-install in a terminal."
+  exit 1
+fi
+
+# BIOS files, not games.
+skip='^(neogeo|pgm)$'
+
+declare -A file
+while IFS= read -r -d '' f; do
+  name=$(basename "${f%.*}")
+  [[ $console == Arcade && $name =~ $skip ]] && continue
+  file[$name]=$f
+done < <(
+  args=()
+  for e in $exts; do args+=(-o -iname "*.$e"); done
+  # The cue sheet is the game; its .bin tracks are not listed separately.
+  find "$dir" -type f \( "${args[@]:1}" \) -print0
+)
+
+(( ${#file[@]} )) || { notify-send "play-game" "No games found in $dir"; exit 1; }
+
+# Widen the menu to fit the longest name, about 8 units per character.
+longest=0
+for name in "${!file[@]}"; do (( ${#name} > longest )) && longest=${#name}; done
+width=$(( longest * 8 + 60 ))
+(( width < 300 )) && width=300
+(( width > 900 )) && width=900
+
+pick=$(printf '%s\n' "${!file[@]}" | sort -f | omarchy-menu-select "$console" -- --width "$width") || exit 0
+
+# Dolphin is a standalone emulator; -b closes it when the game is stopped.
+[[ $core == dolphin ]] && exec setsid -f dolphin-emu -b -e "${file[$pick]}"
+
+exec setsid -f retroarch -f --appendconfig ~/.config/retroarch/games.cfg \
+  -L "$cores/${core}_libretro.so" "${file[$pick]}"

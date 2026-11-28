@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# Fullscreen Neovim in Zen Mode for a quick brain dump (SUPER+SHIFT+D in
+# ~/.config/hypr/bindings.lua). Each session writes a new timestamped markdown
+# file; the autosave and :q behaviour live in ~/.config/nvim/lua/braindump.lua.
+set -euo pipefail
+
+dir="$HOME/Maja/Projects/notes/sandbox"
+mkdir -p "$dir"
+file="$dir/$(date +%Y-%m-%d_%H%M%S).md"
+
+exec ghostty \
+    --class=org.marian.braindump \
+    --title="brain dump" \
+    --font-size="${BRAIN_DUMP_FONT_SIZE:-28}" \
+    --fullscreen=true \
+    -e nvim "$file" -c "lua require('braindump')"

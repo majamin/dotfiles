@@ -1,0 +1,173 @@
+#!/usr/bin/env python3
+"""org.freedesktop.ScreenSaver provider for Omarchy / bare Hyprland.
+
+Firefox, mpv, LibreOffice Impress, Steam, etc. keep the screen awake on Linux
+by calling the session-bus service org.freedesktop.ScreenSaver -> Inhibit()
+/ UnInhibit(). GNOME and KDE ship that service; a bare Hyprland session does
+not, so those requests hit nothing and the Omarchy screensaver + lock fire
+mid-video.
+
+This daemon owns that bus name and turns the *first* active inhibit into
+`omarchy-shell idle disable` (Stay Awake on), then `omarchy-shell idle enable`
+once the *last* inhibit is gone. Inhibits held by a client that disconnects
+from the bus are released automatically.
+
+Note: like GNOME/KDE, this pauses the lock as well as the screensaver while an
+inhibit is held. It only re-enables idle if it was the one that disabled it,
+so the manual Stay Awake toggle still wins if you set it yourself.
+
+This is a stopgap for an open Omarchy bug. If an update ever ships its own
+org.freedesktop.ScreenSaver provider or makes the shell honour media inhibits,
+delete this shim rather than run both -- see ~/system_changes_log.md.
+"""
+
+import shutil
+import signal
+import subprocess
+import sys
+
+import dbus
+import dbus.service
+from dbus.mainloop.glib import DBusGMainLoop
+from gi.repository import GLib
+
+BUS_NAME = "org.freedesktop.ScreenSaver"
+OBJ_PATHS = ("/org/freedesktop/ScreenSaver", "/ScreenSaver")
+OMARCHY_SHELL = shutil.which("omarchy-shell") or "/usr/share/omarchy/bin/omarchy-shell"
+
+
+def _idle(action):
+    try:
+        subprocess.run([OMARCHY_SHELL, "idle", action], timeout=5,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except Exception as exc:  # keep the daemon alive no matter what
+        print(f"omarchy-screensaver-dbus: 'omarchy-shell idle {action}' failed: {exc}",
+              file=sys.stderr, flush=True)
+
+
+class Inhibitors:
+    def __init__(self, bus):
+        self._held = {}          # cookie -> (sender, app, reason)
+        self._next_cookie = 1
+        self._we_disabled = False
+        bus.add_signal_receiver(
+            self._peer_vanished, signal_name="NameOwnerChanged",
+            dbus_interface="org.freedesktop.DBus", arg2="")
+
+    def add(self, sender, app, reason):
+        cookie = self._next_cookie
+        self._next_cookie += 1
+        first = not self._held
+        self._held[cookie] = (sender, app or "?", reason or "")
+        print(f"+{cookie} {app!r} {reason!r}  (held={len(self._held)})", flush=True)
+        if first:
+            print("-> omarchy-shell idle disable", flush=True)
+            _idle("disable")
+            self._we_disabled = True
+        return cookie
+
+    def remove(self, cookie):
+        if self._held.pop(int(cookie), None) is None:
+            return
+        print(f"-{int(cookie)}  (held={len(self._held)})", flush=True)
+        self._maybe_release()
+
+    def _peer_vanished(self, name, old_owner, new_owner):
+        dropped = [c for c, (s, *_) in self._held.items() if s == name]
+        for c in dropped:
+            self._held.pop(c, None)
+        if dropped:
+            print(f"client {name} gone, dropped {len(dropped)}  (held={len(self._held)})",
+                  flush=True)
+            self._maybe_release()
+
+    def _maybe_release(self):
+        if self._held or not self._we_disabled:
+            return
+        print("-> omarchy-shell idle enable", flush=True)
+        _idle("enable")
+        self._we_disabled = False
+
+    def shutdown(self):
+        self._held.clear()
+        self._maybe_release()
+
+
+class ScreenSaver(dbus.service.Object):
+    def __init__(self, bus_name, path, inhibitors):
+        super().__init__(bus_name, path)
+        self._inh = inhibitors
+
+    @dbus.service.method(BUS_NAME, in_signature="ss", out_signature="u",
+                         sender_keyword="sender")
+    def Inhibit(self, application_name, reason_for_inhibit, sender=None):
+        return self._inh.add(sender, str(application_name), str(reason_for_inhibit))
+
+    @dbus.service.method(BUS_NAME, in_signature="u", out_signature="",
+                         sender_keyword="sender")
+    def UnInhibit(self, cookie, sender=None):
+        self._inh.remove(cookie)
+
+    # --- completeness stubs (apps probe these; nothing here needs real values)
+    @dbus.service.method(BUS_NAME, in_signature="", out_signature="b")
+    def GetActive(self):
+        return False
+
+    @dbus.service.method(BUS_NAME, in_signature="b", out_signature="b")
+    def SetActive(self, active):
+        return False
+
+    @dbus.service.method(BUS_NAME, in_signature="", out_signature="u")
+    def GetActiveTime(self):
+        return 0
+
+    @dbus.service.method(BUS_NAME, in_signature="", out_signature="u")
+    def GetSessionIdleTime(self):
+        return 0
+
+    @dbus.service.method(BUS_NAME, in_signature="", out_signature="")
+    def SimulateUserActivity(self):
+        pass
+
+    @dbus.service.method(BUS_NAME, in_signature="", out_signature="")
+    def Lock(self):
+        try:
+            subprocess.Popen([shutil.which("omarchy-system-lock")
+                              or "/usr/share/omarchy/bin/omarchy-system-lock"])
+        except Exception:
+            pass
+
+    @dbus.service.signal(BUS_NAME, signature="b")
+    def ActiveChanged(self, active):
+        pass
+
+
+def main():
+    DBusGMainLoop(set_as_default=True)
+    bus = dbus.SessionBus()
+
+    try:
+        bus_name = dbus.service.BusName(BUS_NAME, bus, do_not_queue=True)
+    except dbus.exceptions.NameExistsException:
+        print(f"omarchy-screensaver-dbus: {BUS_NAME} already has an owner; "
+              f"nothing to do.", file=sys.stderr)
+        return 0
+
+    inhibitors = Inhibitors(bus)
+    objects = [ScreenSaver(bus_name, p, inhibitors) for p in OBJ_PATHS]  # noqa: F841
+
+    loop = GLib.MainLoop()
+    for sig in (signal.SIGINT, signal.SIGTERM):
+        GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, sig, loop.quit)
+
+    print(f"omarchy-screensaver-dbus: serving {BUS_NAME} on {', '.join(OBJ_PATHS)}",
+          flush=True)
+    try:
+        loop.run()
+    finally:
+        inhibitors.shutdown()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

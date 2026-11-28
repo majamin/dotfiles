@@ -1,0 +1,61 @@
+#!/bin/bash
+# Run nsxiv, then offer actions for any images marked (m) before quitting.
+
+set -uo pipefail
+
+mapfile -t files < <(nsxiv -o "$@")
+(( ${#files[@]} )) || exit 0
+
+n=${#files[@]}
+what="$n image(s)"
+
+options=("Copy to clipboard" "Copy file paths" "Copy to folder…" "Move to folder…" "Show in Files" "Share with LocalSend")
+command -v tesseract >/dev/null && options+=("Copy text (OCR)")
+(( n == 1 )) && options+=("Set as background")
+
+choice=$(omarchy-menu-select "$what marked" "${options[@]}") || exit 0
+
+pick_folder() {
+  omarchy-file-select --directory --title "$1 $what to…"
+}
+
+case "$choice" in
+  "Copy to clipboard")
+    if (( n == 1 )); then
+      wl-copy --type "$(file -b --mime-type "${files[0]}")" < "${files[0]}"
+    else
+      printf 'file://%s\n' "${files[@]}" | wl-copy --type text/uri-list
+    fi
+    notify-send -i edit-copy "Copied" "$what copied to the clipboard"
+    ;;
+  "Copy file paths")
+    printf '%s\n' "${files[@]}" | wl-copy
+    notify-send -i edit-copy "Copied" "Paths of $what copied to the clipboard"
+    ;;
+  "Copy to folder…" | "Move to folder…")
+    verb=${choice%% *}
+    dest=$(pick_folder "$verb") || exit 0
+    # -n never overwrites an existing file in the destination.
+    if [[ $verb == Copy ]]; then cp -n -- "${files[@]}" "$dest"; else mv -n -- "${files[@]}" "$dest"; fi
+    [[ $verb == Copy ]] && result=Copied || result=Moved
+    notify-send -i folder "$result" "$what to $dest"
+    ;;
+  "Show in Files")
+    nautilus --select "${files[@]}" >/dev/null 2>&1 &
+    ;;
+  "Share with LocalSend")
+    omarchy-menu-share file "${files[@]}"
+    ;;
+  "Copy text (OCR)")
+    text=$(for f in "${files[@]}"; do tesseract "$f" - 2>/dev/null; done)
+    if [[ -n ${text//[[:space:]]/} ]]; then
+      printf %s "$text" | wl-copy
+      notify-send -i edit-copy "Text copied" "Copied OCR text from $what"
+    else
+      notify-send -i dialog-warning "No text found" "Tesseract found no text in $what"
+    fi
+    ;;
+  "Set as background")
+    omarchy-theme-bg-set "${files[0]}"
+    ;;
+esac
