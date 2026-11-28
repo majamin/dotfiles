@@ -1,0 +1,23 @@
+# Lupine, frozen from Omarchy's theme on 2026-11-28.
+background = #fafafa
+foreground = #212121
+cursor-color = #000000
+selection-background = #d0d0d0
+selection-foreground = #000000
+
+palette = 0=#fafafa
+palette = 1=#c900c4
+palette = 2=#4a2fd0
+palette = 3=#026fde
+palette = 4=#3264eb
+palette = 5=#8a4ad7
+palette = 6=#0c67de
+palette = 7=#212121
+palette = 8=#9e9e9e
+palette = 9=#f930fb
+palette = 10=#9f85e0
+palette = 11=#358fff
+palette = 12=#5482ff
+palette = 13=#b363ff
+palette = 14=#3986ff
+palette = 15=#000000
