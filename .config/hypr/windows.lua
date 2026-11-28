@@ -52,12 +52,12 @@ rule("org.omarchy.bc", { float = true, center = true, size = { 640, 420 } })
 rule("mpv", { float = true, center = true, keep_aspect_ratio = true })
 
 -- Firefox picture-in-picture floats on top on every workspace, centred, at a
--- third of the screen's width in 16:9. Resizing keeps the video's shape.
+-- third of the screen's width in 16:9. The shape isn't locked, so a video of
+-- another shape can be fitted by dragging the window.
 rule({ class = "firefox", title = "^Picture-in-Picture$" }, {
   float = true,
   pin = true,
   center = true,
-  keep_aspect_ratio = true,
   size = { "(monitor_w*0.33)", "(monitor_w*0.33*9/16)" },
 })
 
