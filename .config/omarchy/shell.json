@@ -1,0 +1,136 @@
+{
+  "bar": {
+    "background": "none",
+    "layout": {
+      "center": [
+        {
+          "format": "ddd d MMM h:mm AP",
+          "formatAlt": "d MMMM 'W'ww yyyy",
+          "id": "omarchy.clock",
+          "verticalFormat": "HH\n—\nmm"
+        }
+      ],
+      "centerBegin": [
+        {
+          "id": "omarchy.indicators"
+        }
+      ],
+      "centerEnd": [
+        {
+          "cities": [
+            {
+              "lat": 49.16638,
+              "lon": -121.95257,
+              "name": "Chilliwack",
+              "region": "British Columbia, CA",
+              "zone": "America/Vancouver"
+            },
+            {
+              "lat": 53.40009,
+              "lon": -117.58567,
+              "name": "Hinton",
+              "region": "Alberta, CA",
+              "zone": "America/Edmonton"
+            },
+            {
+              "lat": 45.41117,
+              "lon": -75.69812,
+              "name": "Ottawa",
+              "region": "Ontario, CA",
+              "zone": "America/Toronto"
+            },
+            {
+              "lat": 35.6895,
+              "lon": 139.69171,
+              "name": "Tokyo",
+              "region": "JP",
+              "zone": "Asia/Tokyo"
+            },
+            {
+              "lat": 50.08804,
+              "lon": 14.42076,
+              "name": "Prague",
+              "region": "CZ",
+              "zone": "Europe/Prague"
+            },
+            {
+              "lat": -33.86785,
+              "lon": 151.20732,
+              "name": "Sydney",
+              "region": "New South Wales, AU",
+              "zone": "Australia/Sydney"
+            }
+          ],
+          "here": {
+            "lat": 49.16638,
+            "lon": -121.95257,
+            "name": "Chilliwack",
+            "region": "British Columbia, CA",
+            "zone": "America/Vancouver"
+          },
+          "id": "omarchy.elsewhen",
+          "offsetMode": "utc",
+          "units": "C"
+        },
+        {
+          "id": "mryll.meteobar",
+          "location": "Chilliwack, British Columbia, CA"
+        },
+        {
+          "id": "omarchy.system-update"
+        },
+        {
+          "id": "omarchy.media"
+        }
+      ],
+      "left": [
+        {
+          "id": "omarchy.menu"
+        },
+        {
+          "id": "omarchy.workspaces"
+        }
+      ],
+      "right": [
+        {
+          "id": "omarchy.tray"
+        },
+        {
+          "id": "omarchy.keyboard-layout"
+        },
+        {
+          "id": "omarchy.agents"
+        },
+        {
+          "id": "omarchy.bluetooth"
+        },
+        {
+          "id": "omarchy.network"
+        },
+        {
+          "id": "omarchy.audio"
+        },
+        {
+          "id": "omarchy.monitor"
+        },
+        {
+          "id": "omarchy.power"
+        }
+      ],
+      "tray": []
+    },
+    "position": "top"
+  },
+  "dock": {
+    "pinned": [
+      "org.gnome.Nautilus",
+      "omawrite"
+    ]
+  },
+  "idle": {
+    "lock": 600,
+    "screensaver": 150
+  },
+  "plugins": [],
+  "version": 1
+}

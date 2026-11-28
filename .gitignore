@@ -53,6 +53,12 @@ node_modules/
 !/.config/mpv
 !/.config/nsxiv
 !/.config/nvim
+!/.config/omarchy/
+/.config/omarchy/*
+!/.config/omarchy/shell.json
+!/.config/omarchy/extensions/
+/.config/omarchy/extensions/*
+!/.config/omarchy/extensions/omarchy-menu.jsonc
 !/.config/plasma-localerc
 !/.config/plasmanotifyrc
 !/.config/plasma-org.kde.plasma.desktop-appletsrc

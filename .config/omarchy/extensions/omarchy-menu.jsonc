@@ -1,0 +1,86 @@
+{
+  // Extend the Quickshell Omarchy menu with JSONC.
+  //
+  // IDs are object keys. The parent is inferred from the dotted id, so
+  // "personal.notes" appears under "personal", and "personal" appears on the
+  // root menu. Reuse an existing id to override/extend it.
+  //
+  // Fields:
+  //   icon        Nerd Font glyph shown in the icon column.
+  //   label       Visible row title.
+  //   action      Shell command to run. If omitted, the row is a submenu.
+  //   target      Existing submenu id to open. Use for links/aliases.
+  //   provider    Runtime provider function/command returning JSON rows.
+  //   aliases     alternate `omarchy menu summon <name>` routes; also searchable.
+  //   description Optional subtitle and extra search text.
+  //   when        Shell condition; hide row when it fails.
+  //   checked     Shell condition; append ✓ when it succeeds.
+  //
+  // Examples:
+  // "personal": {"icon":"","label":"Personal"},
+  // "personal.notes": {"icon":"󰎞","label":"Notes","action":"omarchy-launch-editor ~/notes"},
+  // "personal.files": {"icon":"","label":"Files","action":"uwsm-app -- nautilus ~/Documents"},
+  //
+  // Only use provider when a provider_name function or command named "name"
+  // returns JSON rows. Static submenus only need dotted ids.
+  //
+  // Example: replace the default About action by reusing the same id. Existing
+  // fields are kept unless overridden.
+  // "about": {"icon":"","label":"About","action":"omarchy-launch-or-focus-tui \"zsh -c 'fastfetch; read -k 1'\""},
+
+  // Passwords
+  "passwords": {"icon":"","label":"Passwords","description":"Copy or generate passwords — pass-pick","aliases":["pass","pass-pick"]},
+  "passwords.copy": {"icon":"","label":"Copy Password","description":"Copy a password or field to the clipboard","action":"pass-pick"},
+  "passwords.generate": {"icon":"","label":"Generate Password","description":"For a new or existing entry","aliases":["pass-generate","generate-password"],"action":"pass-pick generate"},
+
+  // Media
+  "media": {"icon":"","label":"Media","description":"Play or cast radio, local video, and the clipboard — clipyt","aliases":["clipyt"]},
+  "media.play": {"icon":"","label":"Play","action":"clipyt"},
+  "media.cast": {"icon":"󰄡","label":"Cast","action":"clipyt -c"},
+  "media.toggle": {"icon":"","label":"Play / Pause","action":"clipyt -p"},
+  "media.stop": {"icon":"","label":"Stop","action":"clipyt -s"},
+
+  // Games
+  "games": {"icon":"󰊗","label":"Games","description":"Retro games in ~/Games/Emulation — play-game","aliases":["play-game","emulation"]},
+  "games.nes": {"icon":"󰊗","label":"NES","action":"play-game NES"},
+  "games.snes": {"icon":"󰊗","label":"SNES","action":"play-game SNES"},
+  "games.gb": {"icon":"󰊗","label":"Game Boy","action":"play-game 'Game Boy'"},
+  "games.gbc": {"icon":"󰊗","label":"Game Boy Color","action":"play-game 'Game Boy Color'"},
+  "games.gba": {"icon":"󰊗","label":"Game Boy Advance","action":"play-game 'Game Boy Advance'"},
+  "games.wii": {"icon":"󰊗","label":"Wii","action":"play-game Wii"},
+  "games.genesis": {"icon":"󰊗","label":"Sega Genesis","action":"play-game 'Sega Genesis'"},
+  "games.ps1": {"icon":"󰊗","label":"PlayStation","action":"play-game PlayStation"},
+  "games.arcade": {"icon":"󰊗","label":"Arcade","action":"play-game Arcade"},
+  "games.atari2600": {"icon":"󰊗","label":"Atari 2600","description":"Opens Stella's game browser","action":"play-game 'Atari 2600'"},
+  "games.atari7800": {"icon":"󰊗","label":"Atari 7800","action":"play-game 'Atari 7800'"},
+  "games.settings": {"icon":"","label":"Emulator Settings","description":"Controllers, video and other settings"},
+  "games.settings.retroarch": {"icon":"","label":"RetroArch","description":"Every console except Wii and Atari 2600","action":"setsid -f retroarch"},
+  "games.settings.dolphin": {"icon":"󰊗","label":"Dolphin","description":"Wii Remote and controller setup","action":"setsid -f dolphin-emu"},
+  "games.settings.stella": {"icon":"","label":"Stella","description":"Atari 2600","action":"setsid -f stella"},
+
+  // Tools
+  "tools": {"icon":"","label":"Tools","description":"Calculator"},
+  "tools.calculator": {"icon":"","label":"Calculator","description":"bc -l in a floating terminal (persistent tmux session 'bc'), with history","action":"ghostty --class=org.omarchy.bc --title=calc --font-size=18 -e bc-calc"},
+
+  // Order
+  // Built-in rows below Apps are hidden and linked again here, so my own
+  // menus sit next to Apps and About stays last.
+  "learn": {"when":"false"},
+  "trigger": {"when":"false"},
+  "style": {"when":"false"},
+  "setup": {"when":"false"},
+  "install": {"when":"false"},
+  "remove": {"when":"false"},
+  "update": {"when":"false"},
+  "system": {"when":"false"},
+  "about": {"when":"false"},
+  "learn-link": {"icon":"󰧑","label":"Learn","target":"learn"},
+  "trigger-link": {"icon":"󱓞","label":"Trigger","target":"trigger"},
+  "style-link": {"icon":"","label":"Style","target":"style"},
+  "setup-link": {"icon":"","label":"Setup","target":"setup"},
+  "install-link": {"icon":"󰉉","label":"Install","target":"install"},
+  "remove-link": {"icon":"󰭌","label":"Remove","target":"remove"},
+  "update-link": {"icon":"","label":"Update","target":"update"},
+  "system-link": {"icon":"","label":"System","target":"system"},
+  "about-link": {"icon":"","label":"About","action":"omarchy-launch-about"}
+}

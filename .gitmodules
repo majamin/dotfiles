@@ -2,3 +2,6 @@
 	path = .config/nvim
 	url = https://github.com/majamin/neovim-config
 	branch = master
+[submodule ".config/omarchy/plugins/mryll.meteobar"]
+	path = .config/omarchy/plugins/mryll.meteobar
+	url = https://github.com/mryll/meteobar.git
