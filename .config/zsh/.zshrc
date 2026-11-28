@@ -37,7 +37,7 @@ _dots() {
 }
 
 mkcd() {
-  mkdir -p $1 && cd $1
+  mkdir -p "$1" && cd "$1"
 }
 
 # --- Completion ---
@@ -106,6 +106,7 @@ alias tl="tmux ls"
 
 # --- Plugins ---
 soifex "${ZDOTDIR}/t.zsh"
+soifex "${ZDOTDIR}/howto.zsh"
 soifex /usr/share/zsh/site-functions/zsh-syntax-highlighting.zsh \
        /usr/share/zsh/plugins/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh \
        /opt/homebrew/share/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh \
