@@ -54,6 +54,7 @@ node_modules/
 !/.config/mpv
 !/.config/nsxiv
 !/.config/nvim
+!/.config/dotfiles
 !/.config/user-dirs.dirs
 !/.config/omarchy/
 /.config/omarchy/*
