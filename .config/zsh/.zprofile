@@ -33,6 +33,7 @@ export GNUPGHOME="$XDG_DATA_HOME/gnupg"
 export PASSWORD_STORE_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/PasswordStore"
 export PASSWORD_STORE_ENABLE_EXTENSIONS=true
 export PASSWORD_STORE_EXTENSIONS_DIR="$HOME/.local/lib/password-store/extensions"
+export SUDO_ASKPASS="$HOME/.local/bin/askpass"
 
 # Go
 export GOPATH="${XDG_DATA_HOME:-$HOME/.local/share}/go"

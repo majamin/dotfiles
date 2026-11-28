@@ -1,0 +1,3 @@
+#!/bin/sh
+# Password window for sudo when there's no terminal (SUDO_ASKPASS, set in .zprofile).
+exec zenity --password --title="${1:-sudo}"
