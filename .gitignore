@@ -54,6 +54,8 @@ node_modules/
 !/.config/mpv
 !/.config/nsxiv
 !/.config/nvim
+!/.config/mimeapps.list
+!/.config/hyprland-mimeapps.list
 !/.config/systemd/
 !/.config/dotfiles
 !/.config/user-dirs.dirs
@@ -90,6 +92,8 @@ node_modules/
 !/.local/share/applications/
 /.local/share/applications/*
 !/.local/share/applications/nsxiv.desktop
+!/.local/share/applications/imv.desktop
+!/.local/share/applications/imv-dir.desktop
 !/.local/share/doc-templates/
 /.local/share/doc-templates/30-ttoc
 !/.local/share/typst/

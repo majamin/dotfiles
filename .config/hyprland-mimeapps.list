@@ -1,0 +1,4 @@
+# Kept empty on purpose. In a Hyprland session this list is read before
+# mimeapps.list, and Omarchy uses it to route links through its own launcher.
+# All defaults live in mimeapps.list.
+[Default Applications]
