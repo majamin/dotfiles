@@ -29,7 +29,6 @@ bad()  { printf '  \033[31m✗\033[0m %s\n' "$*"; fail=$((fail+1)); }
 # are the common upstream project names.
 deps="mpv:mpv
 socat:socat
-tofi:tofi
 wl-paste:wl-clipboard
 notify-send:libnotify
 ffmpeg:ffmpeg
@@ -51,6 +50,20 @@ while IFS=: read -r cmd pkg; do
 done <<EOF
 $deps
 EOF
+
+# The menu needs any one picker. omarchy-menu-select is preferred: it draws in
+# the Omarchy shell, so the menu follows the active Omarchy theme.
+if command -v omarchy-menu-select >/dev/null 2>&1; then
+    good "omarchy-menu-select (themed by Omarchy)"
+elif command -v tofi >/dev/null 2>&1; then
+    good "tofi"
+elif command -v fuzzel >/dev/null 2>&1 || command -v wofi >/dev/null 2>&1 \
+     || command -v dmenu >/dev/null 2>&1; then
+    good "menu picker"
+else
+    bad "no menu picker  (provided by: omarchy, or tofi/fuzzel/wofi/dmenu)"
+    missing="$missing tofi"
+fi
 
 if [ -n "$missing" ]; then
     echo

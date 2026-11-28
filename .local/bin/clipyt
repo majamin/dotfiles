@@ -42,7 +42,7 @@ default_device() {
 
 check_dependencies() {
     local missing=()
-    local deps=("tofi" "media-sources")
+    local deps=("media-sources")
 
     if [[ $CAST -eq 1 ]]; then
         deps+=("cast-to" "cast-caps" "cast-plan" "cast-serve" "cast-send"
@@ -55,6 +55,9 @@ check_dependencies() {
         command -v "$dep" &>/dev/null || missing+=("$dep")
     done
 
+    # Any one menu backend will do; menu_pick picks the best available.
+    _have_picker || missing+=("omarchy-menu-select (or tofi/fuzzel/wofi/dmenu)")
+
     if [[ ${#missing[@]} -gt 0 ]]; then
         notify-send -u critical "Missing Dependencies" \
             "Missing: ${missing[*]} — run clipyt-setup"
@@ -62,6 +65,115 @@ check_dependencies() {
         echo "Run clipyt-setup to check and bootstrap them." >&2
         exit 1
     fi
+}
+
+# --- menu -----------------------------------------------------------------
+#
+# One picker call, several possible backends. omarchy-menu-select renders in
+# the Omarchy shell, so the menu inherits the active Omarchy theme and tracks
+# theme switches with no config of its own; tofi/fuzzel/wofi/dmenu are plain
+# fallbacks for machines without the Omarchy shell.
+
+_PICKERS=(omarchy-menu-select tofi fuzzel wofi dmenu)
+
+_have_picker() {
+    local p
+    for p in "${_PICKERS[@]}"; do
+        command -v "$p" &>/dev/null && return 0
+    done
+    return 1
+}
+
+# Name the backend to use right now. omarchy-menu-select is only usable when
+# the Omarchy shell is actually running to draw it.
+_picker() {
+    if command -v omarchy-menu-select &>/dev/null \
+       && omarchy-shell shell ping &>/dev/null; then
+        echo omarchy-menu-select
+        return 0
+    fi
+    local p
+    for p in tofi fuzzel wofi dmenu; do
+        command -v "$p" &>/dev/null && { echo "$p"; return 0; }
+    done
+    return 1
+}
+
+# A Nerd Font glyph for the section a row came from, shown in the icon column
+# of the Omarchy menu.
+_glyph_for() {
+    case "$1" in
+        *Clipboard*)     printf '' ;;  # clipboard
+        *Video*|*Local*) printf '' ;;  # film
+        *)               printf '' ;;  # music
+    esac
+}
+
+# Read media-sources output on stdin ("Label|URI" rows plus "# --- section ---"
+# headers); show a menu; print the choice as "Label|URI" (or a bare URI) on
+# stdout. Exit non-zero if nothing was chosen.
+menu_pick() {
+    local prompt="$1" backend line section="" label uri
+    local -a lines=() feed=()
+
+    backend=$(_picker) || return 1
+
+    while IFS= read -r line; do
+        [[ -n "$line" ]] || continue
+        if [[ "$line" == '# ---'* ]]; then
+            section="$line"
+            continue
+        fi
+        [[ "$line" == '#'* ]] && continue
+
+        lines+=("$line")
+
+        # "Label|URI" splits on the last '|'; a bare path/URL is its own label.
+        if [[ "$line" == *'|'* ]]; then
+            label="${line%|*}"
+            uri="${line##*|}"
+        else
+            uri="$line"
+            if [[ "$line" =~ ^https?:// ]]; then
+                label="$line"
+            else
+                label="${line##*/}"
+            fi
+        fi
+        feed+=("$(printf '%s\t%s\t%s' "$(_glyph_for "$section")" "$label" "$uri")")
+    done
+
+    [[ ${#lines[@]} -gt 0 ]] || return 1
+
+    case "$backend" in
+        omarchy-menu-select)
+            local out
+            out=$(printf '%s\n' "${feed[@]}" \
+                | omarchy-menu-select "$prompt" -- --width 760 --maxheight 620) \
+                || return 1
+            [[ -n "$out" ]] || return 1
+            # Returned as "Label<TAB>URI": the subtext (URI) is the stable key,
+            # so rebuild the "Label|URI" line the caller expects.
+            if [[ "$out" == *$'\t'* ]]; then
+                printf '%s|%s\n' "${out%%$'\t'*}" "${out#*$'\t'}"
+            else
+                printf '%s\n' "$out"
+            fi
+            ;;
+        tofi)
+            printf '%s\n' "${lines[@]}" \
+                | tofi --prompt-text "$prompt" --width 100% --hint-font false
+            ;;
+        fuzzel)
+            printf '%s\n' "${lines[@]}" | fuzzel --dmenu --prompt "$prompt: "
+            ;;
+        wofi)
+            printf '%s\n' "${lines[@]}" | wofi --dmenu --prompt "$prompt"
+            ;;
+        dmenu)
+            printf '%s\n' "${lines[@]}" | dmenu -p "$prompt"
+            ;;
+    esac
 }
 
 # --- playback ---------------------------------------------------------------
@@ -257,8 +369,7 @@ main() {
         exit 1
     fi
 
-    selection=$(echo "$sources" | tofi --prompt-text "Select media source" \
-        --width 100% --hint-font false)
+    selection=$(printf '%s\n' "$sources" | menu_pick "Select media source") || exit 0
 
     [[ -n "$selection" ]] || exit 0
     [[ "$selection" =~ ^#.*--- ]] && exit 0

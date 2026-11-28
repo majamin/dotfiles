@@ -1,7 +1,12 @@
 #!/usr/bin/env bash
 # pass-pick — pick passwords in the terminal or not
-#   terminal  : fzf → fzf field menu
-#   GUI/keybind: rofi → rofi field menu
+#   terminal       : fzf → fzf field menu
+#   GUI (menu/key)  : omarchy-menu-select, else rofi/fuzzel/wofi/tofi/dmenu
+#
+# Usage:
+#   pass-pick                    pick an entry, then copy a field or act on it
+#   pass-pick generate [name]    generate a password for a new or existing entry
+#   pass-pick --help             show usage
 
 set -euo pipefail
 
@@ -19,6 +24,8 @@ die() {
 }
 
 in_terminal() { [[ -t 0 && -t 1 ]]; }
+
+trim() { printf '%s' "$1" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//'; }
 
 list_entries() {
     (cd "$PREFIX" && fd -e gpg -x sh -c 'printf "%s\n" "${1%.gpg}"' sh {}) \
@@ -43,7 +50,7 @@ clip() {
 }
 
 open_term() {
-    local term="${TERMINAL:-konsole}"
+    local term="${TERMINAL:-ghostty}"
     case "$term" in
         wezterm) wezterm start -- "$@" ;;
         konsole) konsole -e "$@" ;;
@@ -132,39 +139,217 @@ fzf_pick() {
         --header="$header"
 }
 
-rofi_pick() {
-    local prompt="$1" lines="${2:-15}"
-    rofi -dmenu -p " $prompt" -i \
-        -theme-str "window {width: 520px;} listview {lines: $lines;}"
+gui_pick() {
+    # Reads newline-separated options on stdin, prints the chosen line.
+    # Exit 1 on cancel. omarchy-menu-select renders in the Omarchy shell, so it
+    # follows the active theme and works from the Omarchy menu with no config.
+    local prompt="$1"
+    if have omarchy-menu-select; then
+        omarchy-menu-select "$prompt" -- --width "${PASS_MENU_WIDTH:-820}"
+    elif have rofi; then
+        rofi -dmenu -i -p " $prompt" -theme-str "window {width: 820px;}"
+    elif have fuzzel; then
+        fuzzel --dmenu --prompt "$prompt "
+    elif have wofi; then
+        wofi --dmenu --prompt "$prompt"
+    elif have tofi; then
+        tofi --prompt-text "$prompt "
+    elif have dmenu; then
+        dmenu -p "$prompt"
+    else
+        die "No GUI picker found (install rofi, fuzzel, wofi, tofi, or dmenu)"
+    fi
+}
+
+gui_input() {
+    # Prompts for free text and prints what was typed. Exit 1 on cancel. The
+    # dmenu-style fallbacks return their input line when nothing matches, so
+    # they are given an empty option list.
+    local prompt="$1"
+    if have omarchy-menu-input; then
+        omarchy-menu-input "$prompt" --width "${PASS_MENU_WIDTH:-820}"
+    elif have rofi; then
+        rofi -dmenu -i -p " $prompt" -theme-str "window {width: 820px;}" </dev/null
+    elif have fuzzel; then
+        fuzzel --dmenu --prompt "$prompt " </dev/null
+    elif have wofi; then
+        wofi --dmenu --prompt "$prompt" </dev/null
+    elif have tofi; then
+        tofi --prompt-text "$prompt " </dev/null
+    elif have dmenu; then
+        dmenu -p "$prompt" </dev/null
+    else
+        die "No GUI prompt found (install rofi, fuzzel, wofi, tofi, or dmenu)"
+    fi
+}
+
+ask_text() {
+    local prompt="$1" reply
+    if in_terminal; then
+        read -rp "$prompt: " reply || return 1
+        printf '%s\n' "$reply"
+    else
+        gui_input "$prompt"
+    fi
+}
+
+ask_confirm() {
+    # args: question, label of the confirming option
+    local question="$1" yes="$2" reply
+    if in_terminal; then
+        read -rp "$question [y/N] " reply || return 1
+        [[ "$reply" == [Yy]* ]]
+    else
+        reply=$(printf '%s\ncancel\n' "$yes" | gui_pick "$question") || return 1
+        [[ "$reply" == "$yes" ]]
+    fi
+}
+
+# ── generate ──────────────────────────────────────────────────────────────────
+
+GEN_ROW="+ generate a new password"
+
+declare -a GEN_CHOICES=(
+    "25 characters with symbols"
+    "25 characters, letters and digits only"
+    "20 characters with symbols"
+    "16 characters, letters and digits only"
+    "32 characters with symbols"
+    "custom length"
+)
+
+generate_password() {
+    # args: entry name (may be empty to prompt), 1 to replace the first line of
+    # an existing entry and keep its other fields
+    local name="${1:-}" in_place="${2:-0}"
+
+    if [[ -z "$name" ]]; then
+        name=$(ask_text "New entry name, such as web/github.com") || exit 0
+        name=$(trim "$name")
+        name="${name#/}"
+        [[ -z "$name" ]] && exit 0
+    fi
+
+    if (( ! in_place )) && [[ -f "$PREFIX/$name.gpg" ]]; then
+        ask_confirm "$name already exists — replace its password?" \
+            "replace the password" || exit 0
+        in_place=1
+    fi
+
+    local choice
+    if in_terminal; then
+        choice=$(printf '%s\n' "${GEN_CHOICES[@]}" \
+            | fzf_pick "length > " "length and character set for $name") || exit 0
+    else
+        choice=$(printf '%s\n' "${GEN_CHOICES[@]}" | gui_pick "length for $name") || exit 0
+    fi
+    [[ -z "$choice" ]] && exit 0
+
+    local length="${choice%% *}"
+    if [[ "$length" == "custom" ]]; then
+        length=$(ask_text "Number of characters") || exit 0
+        length=$(trim "$length")
+    fi
+    [[ "$length" =~ ^[0-9]+$ ]] || die "Not a valid length: $length"
+    (( length >= 4 )) || die "A password needs at least 4 characters"
+
+    local -a args=(generate)
+    [[ "$choice" == *"letters and digits only"* ]] && args+=(--no-symbols)
+    (( in_place )) && args+=(--in-place)
+    args+=("$name" "$length")
+
+    # pass prints the new password, so keep it out of the terminal and read it
+    # back from the store instead.
+    pass "${args[@]}" >/dev/null || die "pass generate failed for $name"
+
+    local password; password=$(pass show "$name" | head -1)
+    clip "$password" "new password for $name"
+    if in_terminal; then
+        echo "generated $length characters for $name and copied it."
+    fi
+    return 0
+}
+
+usage() {
+    cat <<'USAGE'
+Usage:
+  pass-pick                    pick an entry, then copy a field or run an action
+  pass-pick generate [name]    generate a password for a new or existing entry
+  pass-pick --help             show this message
+
+  new is an alias for generate, and -h and help are aliases for --help.
+
+In the entry list:
+  <entry>                      open the field and action menu for that entry
+  + generate a new password    same as pass-pick generate
+
+In an entry's menu:
+  <field>                      copy that field to the clipboard
+  show                         print the entry, or open it in a terminal
+  edit                         edit the entry with pass edit, in $EDITOR
+  generate                     replace the password and keep the other fields
+  otp                          copy a one-time code, which needs pass-otp
+
+Environment:
+  PASSWORD_STORE_DIR           the store to read (default ~/.password-store)
+  PASS_CLIP_TIME               seconds until the clipboard clears (default 45)
+  PASS_MENU_WIDTH              width of the GUI menu in pixels (default 820)
+USAGE
 }
 
 # ── main ──────────────────────────────────────────────────────────────────────
 
 main() {
+    case "${1:-}" in
+        generate|new)
+            shift
+            generate_password "${1:-}" 0
+            return 0
+            ;;
+        -h|--help|help)
+            usage
+            return 0
+            ;;
+        "") ;;
+        *)
+            echo "pass-pick: unknown argument: $1" >&2
+            usage >&2
+            return 1
+            ;;
+    esac
+
     # Step 1: pick entry
+    local -a entry_lines
+    mapfile -t entry_lines < <(list_entries)
+    entry_lines+=("$GEN_ROW")
+
     local entry
     if in_terminal; then
-        entry=$(list_entries | fzf_pick "pass> " "select entry") || exit 0
+        entry=$(printf '%s\n' "${entry_lines[@]}" \
+            | fzf_pick "pass> " "select entry") || exit 0
     else
-        entry=$(list_entries | rofi_pick "pass" 15) || exit 0
+        entry=$(printf '%s\n' "${entry_lines[@]}" | gui_pick "pass") || exit 0
     fi
     [[ -z "$entry" ]] && exit 0
+
+    if [[ "$entry" == "$GEN_ROW" ]]; then
+        generate_password "" 0
+        return 0
+    fi
 
     # Step 2: decrypt once and parse fields
     local content; content=$(pass show "$entry")
     parse_fields "$content"
 
     # Step 3: build picker menu (fields + actions)
-    local -a menu_lines=("${F_DISPLAY[@]}" "show" "edit" "otp")
+    local -a menu_lines=("${F_DISPLAY[@]}" "show" "edit" "generate" "otp")
 
     local selection
     if in_terminal; then
         selection=$(printf '%s\n' "${menu_lines[@]}" \
-            | fzf_pick "$entry > " "enter:copy field   show/edit/otp to act") || exit 0
+            | fzf_pick "$entry > " "enter:copy field   show/edit/generate/otp to act") || exit 0
     else
-        local linecount="${#menu_lines[@]}"
-        selection=$(printf '%s\n' "${menu_lines[@]}" \
-            | rofi_pick "$entry" "$linecount") || exit 0
+        selection=$(printf '%s\n' "${menu_lines[@]}" | gui_pick "$entry") || exit 0
     fi
     [[ -z "$selection" ]] && exit 0
 
@@ -185,6 +370,15 @@ main() {
                 local escaped="${entry//\'/\'\\\'\'}"
                 open_term bash -c "pass edit '$escaped'"
             fi
+            ;;
+        generate)
+            # --in-place replaces the first line, so check that it holds the
+            # password and not some other field.
+            if [[ "${F_LABELS[0]:-password}" != "password" ]]; then
+                ask_confirm "The first line of $entry holds ${F_LABELS[0]} — replace it?" \
+                    "replace the first line" || exit 0
+            fi
+            generate_password "$entry" 1
             ;;
         otp)
             local otp; otp=$(pass otp "$entry") \
