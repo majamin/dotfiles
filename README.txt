@@ -28,6 +28,12 @@ And, if you use pass, create the store dir with the right perms:
 
   mkdir -p ~/.local/share/PasswordStore && chmod 700 ~/.local/share/PasswordStore
 
+For me: once ~/Maja has synced, link in my personal files and turn their
+services on:
+
+  cp -as ~/Maja/Projects/dotfiles-private/. ~/
+  systemctl --user enable --now tasks-sync.timer pass-backup.timer phone-mount-keeper.service
+
 Caveats
 =======
 
