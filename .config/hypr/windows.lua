@@ -46,14 +46,20 @@ rule("org.omarchy.about", { float = true, center = true, size = { 920, 480 } })
 rule("omacalc", { float = true })
 rule("org.omarchy.bc", { float = true, center = true, size = { 640, 420 } })
 
--- mpv floats in the centre at the video's own size and shape. mpv itself
--- shrinks anything bigger than 90% of the screen (autofit-larger in mpv.conf),
--- and resizing keeps the aspect ratio.
+-- mpv floats in the centre. mpv sizes itself (autofit=33% in mpv.conf, a
+-- third of the screen's width, height from the video), and resizing keeps
+-- the aspect ratio.
 rule("mpv", { float = true, center = true, keep_aspect_ratio = true })
 
--- Firefox picture-in-picture floats on top on every workspace. Firefox picks
--- its size and spot, and resizing keeps the video's shape.
-rule({ class = "firefox", title = "^Picture-in-Picture$" }, { float = true, pin = true, keep_aspect_ratio = true })
+-- Firefox picture-in-picture floats on top on every workspace, centred, at a
+-- third of the screen's width in 16:9. Resizing keeps the video's shape.
+rule({ class = "firefox", title = "^Picture-in-Picture$" }, {
+  float = true,
+  pin = true,
+  center = true,
+  keep_aspect_ratio = true,
+  size = { "(monitor_w*0.33)", "(monitor_w*0.33*9/16)" },
+})
 
 -- Games and streaming ---------------------------------------------------------
 
