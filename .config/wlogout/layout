@@ -12,7 +12,7 @@
 }
 {
     "label" : "logout",
-    "action" : "pkill -SIGTERM -x Hyprland",
+    "action" : "uwsm stop",
     "text" : "Logout",
     "keybind" : "e"
 }

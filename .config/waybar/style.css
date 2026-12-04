@@ -1,1 +1,89 @@
-/home/marian/.config/waybar/style-light.css
+/* Lupine light: #fafafa background, #212121 text, #3264eb accent. */
+
+* {
+    font-family: "Fira Sans", "JetBrainsMono Nerd Font", sans-serif;
+    font-size: 13px;
+    min-height: 0;
+    border: none;
+    border-radius: 0;
+    box-shadow: none;
+}
+
+window#waybar {
+    background: #fafafa;
+    color: #212121;
+    border-bottom: 1px solid rgba(33, 33, 33, 0.12);
+}
+
+#workspaces {
+    padding: 0 4px;
+}
+
+#workspaces button {
+    padding: 0 8px;
+    color: #757575;
+    background: transparent;
+    border-bottom: 2px solid transparent;
+    transition: all 0.15s ease;
+}
+
+#workspaces button.active {
+    color: #212121;
+    border-bottom: 2px solid #3264eb;
+    font-weight: 600;
+}
+
+#workspaces button.urgent {
+    color: #c900c4;
+}
+
+#workspaces button:hover {
+    background: rgba(50, 100, 235, 0.08);
+    color: #212121;
+}
+
+#window {
+    color: #757575;
+    font-style: italic;
+    padding: 0 4px;
+}
+
+#custom-clock {
+    font-weight: 500;
+    padding: 0 14px;
+}
+
+#pulseaudio,
+#bluetooth,
+#network,
+#backlight,
+#battery,
+#tray {
+    padding: 0 10px;
+    color: #424242;
+}
+
+#pulseaudio.muted {
+    color: #bdbdbd;
+}
+
+#battery.warning {
+    color: #8a6300;
+}
+
+#battery.critical {
+    color: #c62828;
+    animation: blink 0.7s infinite alternate;
+}
+
+@keyframes blink {
+    to { opacity: 0.35; }
+}
+
+tooltip {
+    background: rgba(250, 250, 250, 0.96);
+    border: 1px solid rgba(33, 33, 33, 0.2);
+    border-radius: 6px;
+    color: #212121;
+    padding: 4px 8px;
+}

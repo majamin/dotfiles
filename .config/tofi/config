@@ -1,23 +1,23 @@
 # tofi — minimal light theme (litmus-inspired)
-# Palette: near-white #f7fcff base, grayscale text, magenta #bf1d71 accent.
+# Palette: near-white #f7fcff base, grayscale text, magenta #3264eb accent.
 
 # Font — referenced by name (Pango) so the prompt glyph falls back to a Nerd Font
 font = IBM Plex Sans
 font-size = 22
 
 # Base colors
-background-color = #f7fcfff5
-text-color       = #2d2d2d
-prompt-color     = #bf1d71
-placeholder-color = #8a8a8a
-input-color      = #1a1a1a
+background-color = #fafafaf5
+text-color       = #212121
+prompt-color     = #3264eb
+placeholder-color = #9e9e9e
+input-color      = #212121
 
 # Results
-default-result-color = #454545
+default-result-color = #424242
 selection-color      = #ffffff
 
 # Selection: rounded magenta "pill"
-selection-background               = #bf1d71
+selection-background               = #3264eb
 selection-background-corner-radius = 8
 # top&bottom, left&right — 0 vertical keeps the pill at line height (slimmest)
 selection-background-padding       = 0, 16
@@ -25,7 +25,7 @@ selection-background-padding       = 0, 16
 # Text cursor: thin accent bar
 text-cursor           = true
 text-cursor-style     = bar
-text-cursor-color     = #bf1d71
+text-cursor-color     = #3264eb
 text-cursor-thickness = 2
 
 # Prompt / placeholder
@@ -53,7 +53,7 @@ margin-right  = 0
 # Frame — subtle hairline, soft corners
 outline-width = 0
 border-width  = 1
-border-color  = #dde3e7
+border-color  = #d0d0d0
 corner-radius = 20
 
 # Behavior
