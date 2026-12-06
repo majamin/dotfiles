@@ -11,6 +11,9 @@ end
 -- Apps can't force themselves maximised.
 rule(".*", { suppress_event = "maximize" })
 
+-- No title bars. Omarchy's workspace layouts give every floating window one.
+rule(".*", { ["hyprbars:no_bar"] = true })
+
 -- Blank, invisible XWayland popups can't take focus.
 rule({ class = "^$", title = "^$", xwayland = true, float = true, fullscreen = false, pin = false }, { no_focus = true })
 
@@ -35,7 +38,7 @@ rule({ tag = "noidle" }, { idle_inhibit = "always" })
 -- Dialogs and small tools float in the centre ---------------------------------
 
 rule({ tag = "floating-window" }, { float = true, center = true, size = { 875, 600 } })
-rule("(org.omarchy.btop|org.omarchy.terminal|org.omarchy.bash|org.codeberg.dnkl.foot|org.gnome.NautilusPreviewer|org.gnome.Evince|Omarchy|About|TUI.float|imv|[Nn]sxiv)", { tag = "+floating-window" })
+rule("(org.omarchy.btop|org.omarchy.terminal|org.omarchy.bash|org.codeberg.dnkl.foot|org.gnome.NautilusPreviewer|org.gnome.Papers|Omarchy|About|TUI.float|[Nn]sxiv)", { tag = "+floating-window" })
 rule("xdg-desktop-portal-gtk", { tag = "+floating-window" })
 rule({
   class = "(sublime_text|DesktopEditors|org.gnome.Nautilus)",

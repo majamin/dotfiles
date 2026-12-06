@@ -122,9 +122,8 @@
     "position": "top"
   },
   "dock": {
-    "pinned": [
-      "org.gnome.Nautilus"
-    ]
+    "pinned": [],
+    "visibility": "off"
   },
   "idle": {
     "lock": 600,
