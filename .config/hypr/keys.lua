@@ -2,18 +2,21 @@
 -- https://wiki.hypr.land/Configuring/Basics/Binds/
 
 local mod = "SUPER"
+local locked = { locked = true }
+local locked_repeat = { locked = true, repeating = true }
+
+local swap_or_push = require("utils").swap_or_push
+
 local function key(keys, dispatcher, opts)
   if type(dispatcher) == "string" then
     dispatcher = hl.dsp.exec_cmd(dispatcher)
   end
   hl.bind(keys, dispatcher, opts)
 end
--- Omarchy's shell listens for these global shortcuts, so a press spawns nothing.
+
 local function shell(name)
   return hl.dsp.global("omarchy:" .. name)
 end
-local locked = { locked = true }
-local locked_repeat = { locked = true, repeating = true }
 
 -- Windows --------------------------------------------------------------------
 
@@ -29,61 +32,6 @@ key(mod .. " + K", hl.dsp.focus({ direction = "u" }))
 key(mod .. " + SHIFT + H", hl.dsp.window.swap({ direction = "l" }))
 key(mod .. " + SHIFT + L", hl.dsp.window.swap({ direction = "r" }))
 
--- Workspaces animate as a vertical stack, so swapping past the top or bottom
--- edge sends the window to the previous or next workspace on this monitor.
--- Pinning holds the window still on screen while the workspaces slide past it.
--- Only floating windows can pin, so a tiled one floats in place and tiles again
--- once the slide is over. The timeout matches the workspaces animation (speed 4).
-local function carry_to_workspace(win, target)
-  local sel = "address:" .. win.address
-  local tiled = not win.floating
-  if tiled then
-    local x, y, w, h = win.at.x, win.at.y, win.size.x, win.size.y
-    hl.dispatch(hl.dsp.window.float({ action = "on", window = sel }))
-    hl.dispatch(hl.dsp.window.resize({ x = w, y = h, window = sel }))
-    hl.dispatch(hl.dsp.window.move({ x = x, y = y, window = sel }))
-  end
-  hl.dispatch(hl.dsp.window.pin({ action = "on", window = sel }))
-  hl.dispatch(hl.dsp.focus({ workspace = tostring(target) }))
-  hl.timer(function()
-    hl.dispatch(hl.dsp.window.pin({ action = "off", window = sel }))
-    if tiled then
-      hl.dispatch(hl.dsp.window.float({ action = "off", window = sel }))
-    end
-  end, { timeout = 450, type = "oneshot" })
-end
-
-local function swap_or_push(direction)
-  return function()
-    local win = hl.get_active_window()
-    local ws = win and win.workspace
-    if not win or not ws then
-      return
-    end
-
-    -- A floating window has no neighbours to swap with, so it always pushes.
-    local top, bottom = win.at.y, win.at.y + win.size.y
-    local left, right = win.at.x, win.at.x + win.size.x
-    for _, other in ipairs(win.floating and {} or hl.get_workspace_windows(tostring(ws.id))) do
-      if other.address ~= win.address and not other.floating and not other.hidden then
-        local overlaps = other.at.x < right and other.at.x + other.size.x > left
-        local beyond = direction == "u" and other.at.y + other.size.y <= top
-          or direction == "d" and other.at.y >= bottom
-        if overlaps and beyond then
-          hl.dispatch(hl.dsp.window.swap({ direction = direction }))
-          return
-        end
-      end
-    end
-
-    -- Each monitor owns a block of ten workspaces (11-20 on the second), so stay in this block.
-    local target = ws.id + (direction == "u" and -1 or 1)
-    if math.floor(target / 10) == math.floor(ws.id / 10) and target % 10 >= 1 then
-      carry_to_workspace(win, target)
-    end
-  end
-end
-
 key(mod .. " + SHIFT + J", swap_or_push("d"))
 key(mod .. " + SHIFT + K", swap_or_push("u"))
 
@@ -94,6 +42,9 @@ end)
 
 key(mod .. " + mouse:272", hl.dsp.window.drag(), { mouse = true })
 key(mod .. " + mouse:273", hl.dsp.window.resize(), { mouse = true })
+key(mod .. " + SHIFT + mouse:273", hl.dsp.window.resize({ keep_aspect_ratio = true }), { mouse = true })
+
+key(mod .. " + P", hl.dsp.window.pseudo())
 
 -- A popped-out window (SUPER+O) moved to another monitor is re-centred there,
 -- because Hyprland keeps its old offset, which can land it off a smaller screen.
@@ -117,9 +68,6 @@ end)
 
 -- Workspaces -------------------------------------------------------------------
 
--- 1-0 go to (or send a window to) this monitor's workspaces 1-10. Key codes
--- 10-19 are the number row on any layout. o.workspaces comes from Omarchy's
--- per-monitor workspace module, loaded in hyprland.lua.
 for n = 1, 10 do
   local num = "code:" .. tostring(n + 9)
   key(mod .. " + " .. num, o.workspaces.focus(n))

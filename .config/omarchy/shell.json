@@ -130,6 +130,10 @@
     "lock": 600,
     "screensaver": 150
   },
-  "plugins": [],
+  "plugins": [
+    {
+      "id": "io.voxtype.settings"
+    }
+  ],
   "version": 1
 }

@@ -49,7 +49,9 @@ rule("org.omarchy.bc", { float = true, center = true, size = { 640, 420 } })
 -- mpv floats in the centre. mpv sizes itself (autofit=33% in mpv.conf, a
 -- third of the screen's width, height from the video), and resizing keeps
 -- the aspect ratio.
-rule("mpv", { float = true, center = true, keep_aspect_ratio = true })
+rule("mpv", { pin = true, float = true, center = true, keep_aspect_ratio = true, idle_inhibit = "always" })
+
+rule("org.pwmt.zathura", { float = true, center = true })
 
 -- Firefox picture-in-picture floats on top on every workspace, centred, at a
 -- third of the screen's width in 16:9. The shape isn't locked, so a video of
