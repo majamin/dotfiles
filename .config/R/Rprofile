@@ -5,7 +5,7 @@
 }
 
 # Recommended:
-# devtools::install_github("jalvesaq/colorout", quiet=TRUE)
+# pak::pak("jalvesaq/colorout")
 # Colours are true-colour codes picked for the light Lupine terminal theme
 # (background #fafafa). Lupine's ANSI slot 0 is the background colour, so
 # colorout's 256-colour defaults would hide some output.
