@@ -4,8 +4,29 @@
   message("Welcome back ", Sys.getenv("USER"),"!\n","working directory is:", getwd())
 }
 
-# Recommended:
-# pak::pak("jalvesaq/colorout")
+# install_my_packages() installs pak if needed and then the packages below.
+# It sits in its own attached environment so rm(list = ls()) leaves it alone.
+local({
+  tools <- new.env()
+  tools$my_packages <- c(
+    "arm", "devtools", "glmnet", "igraph", "languageserver", "lintr",
+    "RCurl", "remotes", "reshape", "RJSONIO", "tidyverse", "tm", "XML",
+    "jalvesaq/colorout"
+  )
+  tools$install_my_packages <- function() {
+    if (!requireNamespace("pak", quietly = TRUE)) {
+      lib <- Sys.getenv("R_LIBS_USER")
+      dir.create(lib, recursive = TRUE, showWarnings = FALSE)
+      utils::install.packages("pak", lib = lib, repos = sprintf(
+        "https://r-lib.github.io/p/pak/stable/%s/%s/%s",
+        .Platform$pkgType, R.Version()$os, R.Version()$arch
+      ))
+    }
+    pak::pak(get("my_packages", envir = as.environment("my_tools")))
+  }
+  attach(tools, name = "my_tools", warn.conflicts = FALSE)
+})
+
 # Colours are true-colour codes picked for the light Lupine terminal theme
 # (background #fafafa). Lupine's ANSI slot 0 is the background colour, so
 # colorout's 256-colour defaults would hide some output.
