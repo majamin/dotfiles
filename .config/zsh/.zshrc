@@ -112,3 +112,6 @@ soifex /usr/share/zsh/site-functions/zsh-syntax-highlighting.zsh \
        /opt/homebrew/share/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh \
        /usr/local/share/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh
 
+
+
+. "$HOME/.config/air/env.sh"
