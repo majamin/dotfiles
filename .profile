@@ -55,9 +55,20 @@ PATH="$PATH:$HOME/.cargo/bin"
 # LaTeX
 export TEXMFHOME="$XDG_DATA_HOME"
 
+# Slow commands (ruby, luarocks) have their output cached here. A cache file
+# is rebuilt when the program it came from is newer than the file.
+# Delete the folder to rebuild everything.
+_pcache="${XDG_CACHE_HOME:-$HOME/.cache}/profile"
+_pcache_fresh() { [ -s "$1" ] && ! [ "$(command -v "$2")" -nt "$1" ]; }
+
 # Ruby
 if command -v ruby >/dev/null 2>&1; then
-  export GEM_HOME="$(ruby -e 'puts Gem.user_dir')"
+  if ! _pcache_fresh "$_pcache/gem_home" ruby; then
+    mkdir -p "$_pcache"
+    ruby -e 'puts Gem.user_dir' > "$_pcache/gem_home.tmp" && mv -f "$_pcache/gem_home.tmp" "$_pcache/gem_home"
+  fi
+  read -r GEM_HOME < "$_pcache/gem_home"
+  export GEM_HOME
   mkdir -p "$GEM_HOME" 2>/dev/null
   PATH="$PATH:$(find "$GEM_HOME" -type d -name bin | tr '\n' ':' | sed 's/:*$//')"
 fi
@@ -74,7 +85,15 @@ PATH="$BUN_INSTALL/bin:$PATH"
 PATH="$HOME/.dotnet/tools:$PATH"
 
 # luarocks
-command -v luarocks >/dev/null 2>&1 && eval "$(luarocks path)"
+if command -v luarocks >/dev/null 2>&1; then
+  if ! _pcache_fresh "$_pcache/luarocks" luarocks; then
+    mkdir -p "$_pcache"
+    luarocks path > "$_pcache/luarocks.tmp" && mv -f "$_pcache/luarocks.tmp" "$_pcache/luarocks"
+  fi
+  . "$_pcache/luarocks"
+fi
+unset _pcache
+unset -f _pcache_fresh
 
 export PATH
 
