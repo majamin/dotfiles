@@ -6,6 +6,26 @@
 
 # Recommended:
 # devtools::install_github("jalvesaq/colorout", quiet=TRUE)
-if(any(rownames(utils::installed.packages()) == "colorout")) {
+# Colours are true-colour codes picked for the light Lupine terminal theme
+# (background #fafafa). Lupine's ANSI slot 0 is the background colour, so
+# colorout's 256-colour defaults would hide some output.
+if (interactive() && requireNamespace("colorout", quietly = TRUE)) {
   library("colorout")
+  colorout::setOutputColors(
+    normal   = "\x1b[38;2;33;33;33m",       # #212121
+    index    = "\x1b[38;2;112;112;112m",    # #707070
+    number   = "\x1b[38;2;2;111;222m",      # #026fde
+    negnum   = "\x1b[38;2;201;0;196m",      # #c900c4
+    zero     = "\x1b[38;2;112;112;112m",    # #707070
+    infinite = "\x1b[38;2;12;103;222m",     # #0c67de
+    string   = "\x1b[38;2;74;47;208m",      # #4a2fd0
+    date     = "\x1b[38;2;138;74;215m",     # #8a4ad7
+    const    = "\x1b[3;38;2;97;97;97m",     # #616161 italic
+    true     = "\x1b[38;2;46;125;50m",      # #2e7d32
+    false    = "\x1b[38;2;198;40;40m",      # #c62828
+    stderror = "\x1b[38;2;138;74;215m",     # #8a4ad7
+    warn     = "\x1b[1;38;2;166;92;0m",     # #a65c00 bold
+    error    = "\x1b[1;38;2;198;40;40m",    # #c62828 bold
+    verbose  = FALSE
+  )
 }
