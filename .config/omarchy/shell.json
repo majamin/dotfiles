@@ -126,6 +126,7 @@
     "visibility": "off"
   },
   "idle": {
+    "closedLidSuspend": 1200,
     "lock": 600,
     "screensaver": 150
   },
