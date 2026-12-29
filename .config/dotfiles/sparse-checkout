@@ -30,8 +30,6 @@
 !/.config/powerdevilrc
 !/.config/powermanagementprofilesrc
 !/.config/systemsettingsrc
-!/.config/R/Renviron
-!/.config/R/Rprofile
 !/.config/hypr/hyprlock.conf
 !/.config/swappy/config
 !/.config/tofi/config
