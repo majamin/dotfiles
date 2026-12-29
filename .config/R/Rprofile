@@ -1,11 +1,10 @@
-# The .First function is called after everything else in .Rprofile is executed
 .First <- function() {
   # Print a welcome message
   message("Welcome back ", Sys.getenv("USER"),"!\n","working directory is:", getwd())
 }
 
-# install_my_packages() installs pak if needed and then the packages below.
-# It sits in its own attached environment so rm(list = ls()) leaves it alone.
+# run install_my_packages() on fresh installs
+# It has its own attached environment so rm(list = ls()) doesn't touch it
 local({
   tools <- new.env()
   tools$my_packages <- c(
@@ -27,9 +26,7 @@ local({
   attach(tools, name = "my_tools", warn.conflicts = FALSE)
 })
 
-# Colours are true-colour codes picked for the light Lupine terminal theme
-# (background #fafafa). Lupine's ANSI slot 0 is the background colour, so
-# colorout's 256-colour defaults would hide some output.
+# Lupine theme
 if (interactive() && requireNamespace("colorout", quietly = TRUE)) {
   library("colorout")
   colorout::setOutputColors(
